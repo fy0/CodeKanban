@@ -67,9 +67,7 @@
       <p class="prompt-cache-note">{{ hint }}</p>
       <div v-if="renewal && renewal.availability !== 'disabled'" class="prompt-cache-renewal">
         <div class="prompt-cache-renewal-controls" :aria-busy="renewalUpdating || undefined">
-          <span :title="renewal.availability !== 'ready' ? renewalStatus : undefined">
-            {{ t('webSession.promptCacheRenewalLabel') }}
-          </span>
+          <span>{{ t('webSession.promptCacheRenewalLabel') }}</span>
           <button
             v-if="renewal.availability === 'ready'"
             type="button"
@@ -82,10 +80,15 @@
             <span v-if="renewalActive" aria-hidden="true"><RenewalIndicator /></span>
             <template v-else>{{ t('webSession.promptCacheRenewalQueue') }}</template>
           </button>
-          <span :id="`${detailsId}-renewal-status`" class="sr-only" role="status">
-            {{ renewalStatus }}
-          </span>
         </div>
+        <p
+          :id="`${detailsId}-renewal-status`"
+          class="prompt-cache-renewal-status"
+          :class="{ 'sr-only': renewal.availability === 'ready' }"
+          role="status"
+        >
+          {{ renewalStatus }}
+        </p>
         <dl
           v-if="renewal.sampling || renewal.nextAttemptAt || renewal.lastSample"
           class="prompt-cache-stats"
@@ -103,11 +106,7 @@
             <dd>{{ new Date(renewal.lastSample.observedAt).toLocaleString(locale) }}</dd>
           </div>
         </dl>
-        <p
-          v-if="renewal.lastError && renewal.availability !== 'unsupported'"
-          role="status"
-          class="prompt-cache-renewal-error"
-        >
+        <p v-if="renewal.lastError" role="status" class="prompt-cache-renewal-error">
           {{ t('webSession.promptCacheRenewalFailed', { category: renewal.lastError }) }}
         </p>
       </div>
@@ -208,7 +207,7 @@ import { createReusableTemplate } from '@vueuse/core';
 import { NModal, NPopover, useThemeVars } from 'naive-ui';
 import { useI18n } from 'vue-i18n';
 import { useResponsive } from '@/composables/useResponsive';
-import type { WebSessionTokenSpeed } from '@/types/models';
+import type { WebSessionSummary, WebSessionTokenSpeed } from '@/types/models';
 import type { PromptCacheRenewalState } from '@/api/webSession';
 import {
   estimateWebSessionPromptCache,
@@ -217,7 +216,7 @@ import {
 } from './webSessionPromptCache';
 
 const props = defineProps<{
-  session: (PromptCacheSession & { id: string }) | null;
+  session: (PromptCacheSession & Pick<WebSessionSummary, 'id' | 'archivedAt'>) | null;
   now: number;
   speed?: WebSessionTokenSpeed | null;
   renewal?: PromptCacheRenewalState;
@@ -239,18 +238,14 @@ const renewalActive = computed(() => Boolean(props.renewal?.infinite || props.re
 const renewalStatus = computed(() => {
   const renewal = props.renewal;
   if (!renewal || renewal.availability === 'disabled') return '';
-  if (renewal.availability === 'unsupported') return t('webSession.promptCacheRenewalUnsupported');
-  if (renewal.availability === 'unavailable') return t('webSession.promptCacheRenewalUnavailable');
-  if (renewal.availability === 'checking') return t('webSession.promptCacheRenewalChecking');
+  if (renewal.availability === 'unavailable') return t('webSession.promptCacheRenewalArchived');
   if (renewal.infinite) return t('webSession.promptCacheRenewalInfinite');
   if (renewal.remaining)
     return t('webSession.promptCacheRenewalRemaining', { count: renewal.remaining });
   return t('webSession.promptCacheRenewalOff');
 });
 const renewalError = computed(() =>
-  props.renewal?.lastError &&
-  props.renewal.availability !== 'unsupported' &&
-  props.renewal.availability !== 'disabled'
+  props.renewal?.lastError && props.renewal.availability !== 'disabled'
     ? t('webSession.promptCacheRenewalFailed', { category: props.renewal.lastError })
     : ''
 );
@@ -479,6 +474,11 @@ function openDetails() {
   gap: 6px;
   justify-content: space-between;
   font-size: 12px;
+}
+.prompt-cache-renewal-status:not(.sr-only) {
+  margin: 4px 0 0;
+  color: var(--cache-muted);
+  line-height: 1.6;
 }
 .prompt-cache-renewal > .prompt-cache-stats {
   margin-top: 10px;

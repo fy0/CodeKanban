@@ -92,10 +92,9 @@ type DeveloperConfig struct {
 }
 
 type WebSessionPromptCacheRenewalConfig struct {
-	IntervalSeconds       int  `json:"intervalSeconds" yaml:"intervalSeconds"`
-	SampleTimeoutSeconds  int  `json:"sampleTimeoutSeconds" yaml:"sampleTimeoutSeconds"`
-	FailureBackoffSeconds int  `json:"failureBackoffSeconds" yaml:"failureBackoffSeconds"`
-	ShowUnsupported       bool `json:"showUnsupported" yaml:"showUnsupported"`
+	IntervalSeconds       int `json:"intervalSeconds" yaml:"intervalSeconds"`
+	SampleTimeoutSeconds  int `json:"sampleTimeoutSeconds" yaml:"sampleTimeoutSeconds"`
+	FailureBackoffSeconds int `json:"failureBackoffSeconds" yaml:"failureBackoffSeconds"`
 }
 
 func NormalizeWebSessionPromptCacheRenewalConfig(config WebSessionPromptCacheRenewalConfig) WebSessionPromptCacheRenewalConfig {

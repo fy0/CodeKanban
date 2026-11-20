@@ -163,6 +163,19 @@ describe('WebSessionPromptCache', () => {
     wrapper.unmount();
   });
 
+  it('shows why an archived session cannot renew', async () => {
+    const wrapper = render();
+    await wrapper.setProps({
+      session: { ...session, archivedAt: session.latestTokenCountUpdatedAt },
+      renewal: { availability: 'unavailable', remaining: 0, infinite: false },
+    });
+    const status = wrapper.get('.prompt-cache-renewal-status');
+    expect(status.text()).toBe('已归档的会话无法续期。');
+    expect(status.classes()).not.toContain('sr-only');
+    expect(wrapper.find('.prompt-cache-renewal-action').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it('keeps cache status separate from renewal modes and never queues on open', async () => {
     const wrapper = render();
     expect(wrapper.find('.prompt-cache-renewal').exists()).toBe(false);
@@ -190,11 +203,6 @@ describe('WebSessionPromptCache', () => {
     expect(wrapper.emitted('renewalAction')).toEqual(Array.from({ length: 5 }, () => ['cycle']));
     await wrapper.setProps({ renewal: { availability: 'ready', remaining: 0, infinite: false } });
     expect(action.text()).toBe('续期');
-    await wrapper.setProps({
-      renewal: { availability: 'unsupported', remaining: 0, infinite: false },
-    });
-    expect(wrapper.find('.prompt-cache-renewal-action').exists()).toBe(false);
-    expect(wrapper.get('.prompt-cache-renewal').text()).toContain('当前 Codex 不支持缓存续期');
     await wrapper.setProps({
       renewal: {
         availability: 'ready',

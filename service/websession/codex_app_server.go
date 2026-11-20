@@ -670,14 +670,11 @@ func (m *Manager) runCodexAppServerSession(
 		waitCh <- client.cmd.Wait()
 	}()
 
-	initializeResponse, err := client.request(ctx, "initialize", m.codexRunInitializeParams())
+	_, err = client.request(ctx, "initialize", m.codexRunInitializeParams())
 	if err != nil {
 		run.resolveBootstrap(err)
 		m.waitAndFailCodexAppServer(session, run, client, waitCh, stderrDone, stderrBuffer, err)
 		return
-	}
-	if codexExperimentalAPIDisabled(initializeResponse.Result) {
-		m.disablePromptCacheRenewal("experimental_api_disabled")
 	}
 
 	threadID, modelProvider, threadPath, resumedThread, activeMultiAgentV2, err := m.startOrResumeCodexThread(
@@ -826,8 +823,6 @@ func (m *Manager) runCodexAppServerSession(
 	var drainKillTimer <-chan time.Time
 	var drainHardTimer <-chan time.Time
 	drainHardExpired := false
-	var renewal *promptCacheRenewal
-	var renewalStopped <-chan struct{}
 
 drainLoop:
 	for !processExited || incoming != nil {
@@ -841,12 +836,6 @@ drainLoop:
 		case message, ok := <-incoming:
 			if !ok {
 				incoming = nil
-				continue
-			}
-			if renewal != nil {
-				if message.Method == "turn/started" && stringValue(decodeRawObject(message.Params)["threadId"]) == threadID {
-					renewal.stop()
-				}
 				continue
 			}
 			outcome, err := m.handleCodexAppServerMessage(session, run, client, rootScope, message)
@@ -910,7 +899,6 @@ drainLoop:
 
 				stopAndDrainRollout()
 				turnCompleted = true
-				renewal = m.preparePromptCacheRenewal(ctx, session, run, client, rootScope)
 				m.beginCodexRunDrain(session.ID, run)
 				finalStatus, finalAssistantState := m.completedRunState(context.Background(), session, run)
 				now := time.Now()
@@ -938,31 +926,15 @@ drainLoop:
 				)
 				m.cancelAutoRetryTimer(session.ID)
 				m.broadcastSessionSummary(context.Background(), session.ID)
-				if renewal == nil {
-					drainKillTimer = time.After(codexRunDrainGracePeriod)
-					drainHardTimer = time.After(codexRunDrainHardTimeout)
-					_ = client.closeStdin()
-				} else {
-					renewalStopped = renewal.ctx.Done()
-				}
+				drainKillTimer = time.After(codexRunDrainGracePeriod)
+				drainHardTimer = time.After(codexRunDrainHardTimeout)
+				_ = client.closeStdin()
 				run.resetActiveCallTracking()
 				if m.releaseActiveRun(session.ID, run) && !m.hasPendingSessionWork(session.ID) {
 					m.maybeSyncSessionAfterRun(session)
 				}
-				if renewal != nil {
-					go m.runPromptCacheRenewal(renewal)
-				}
 			}
-		case <-renewalStopped:
-			renewalStopped = nil
-			drainKillTimer = time.After(codexRunDrainGracePeriod)
-			drainHardTimer = time.After(codexRunDrainHardTimeout)
-			_ = client.closeStdin()
 		case waitErr = <-waitCh:
-			if renewal != nil {
-				m.recordPromptCacheFailure(renewal, "connection_closed")
-				renewal.stop()
-			}
 			processExited = true
 			waitCh = nil
 		case <-drainKillTimer:
@@ -995,26 +967,14 @@ drainLoop:
 			client.closeTransport()
 		}
 	}
-	if renewal != nil {
-		renewal.stop()
-		m.mu.Lock()
-		if m.promptCacheRenewals[session.ID] == renewal {
-			delete(m.promptCacheRenewals, session.ID)
-		}
-		m.mu.Unlock()
-	}
 	stopAndDrainRollout()
 	m.interruptCodexRetryDraft(session, run)
 
-	if turnCompleted && renewal != nil {
+	if turnCompleted {
 		return
 	}
 	if ctx.Err() != nil || run.abortRequestedSnapshot() {
 		m.finishAbortedRun(session.ID, session, run)
-		return
-	}
-
-	if turnCompleted {
 		return
 	}
 
@@ -1166,7 +1126,6 @@ func (m *Manager) startOrResumeCodexThread(
 	}
 
 	responsePayload := decodeRawObject(response.Result)
-	run.promptCacheRoot = isCodexSampleRoot(responsePayload["thread"])
 	threadID := parseCodexThreadID(response.Result)
 	if threadID == "" {
 		threadID = existingThreadID

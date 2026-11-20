@@ -31,17 +31,21 @@ func TestWebSessionPromptCacheRenewalRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(manager.StopAllPromptCacheRenewals)
 	app := fiber.New(fiber.Config{Immutable: true})
 	_, group := h.NewAPI(app, &utils.AppConfig{})
 	registerWebSessionRoutes(app, group, manager, zap.NewNop())
 	for _, test := range []struct {
 		method, projectID, body string
 		status                  int
+		remaining               int
 	}{
-		{http.MethodGet, session.ProjectID, "", http.StatusOK},
-		{http.MethodPost, session.ProjectID, `{"action":"cycle"}`, http.StatusOK},
-		{http.MethodPost, session.ProjectID, `{"action":"unknown"}`, http.StatusUnprocessableEntity},
-		{http.MethodGet, "other-project", "", http.StatusNotFound},
+		{http.MethodGet, session.ProjectID, "", http.StatusOK, 0},
+		{http.MethodPost, session.ProjectID, `{"action":"cycle"}`, http.StatusOK, 1},
+		{http.MethodGet, session.ProjectID, "", http.StatusOK, 1},
+		{http.MethodPost, session.ProjectID, `{"action":"off"}`, http.StatusOK, 0},
+		{http.MethodPost, session.ProjectID, `{"action":"unknown"}`, http.StatusUnprocessableEntity, 0},
+		{http.MethodGet, "other-project", "", http.StatusNotFound, 0},
 	} {
 		path := "/api/v1/projects/" + test.projectID + "/web-sessions/" + session.ID + "/prompt-cache-renewal"
 		response, body := requestWebSessionTree(t, app, test.method, path, test.body)
@@ -53,8 +57,8 @@ func TestWebSessionPromptCacheRenewalRoutes(t *testing.T) {
 			var envelope struct {
 				Item websession.PromptCacheRenewalState `json:"item"`
 			}
-			if err := json.Unmarshal([]byte(body), &envelope); err != nil || envelope.Item.Availability != "unavailable" || envelope.Item.Infinite || envelope.Item.Remaining != 0 {
-				t.Fatalf("renewal must be available by default but wait for a completed turn: %s", body)
+			if err := json.Unmarshal([]byte(body), &envelope); err != nil || envelope.Item.Availability != "ready" || envelope.Item.Infinite || envelope.Item.Remaining != test.remaining || (envelope.Item.NextAttemptAt != nil) != (test.remaining > 0) {
+				t.Fatalf("renewal must be configurable before any turn completes: %s", body)
 			}
 		}
 	}

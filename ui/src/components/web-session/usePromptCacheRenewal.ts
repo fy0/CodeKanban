@@ -86,9 +86,7 @@ export function usePromptCacheRenewal(session: Ref<WebSessionSummary | null>) {
           (state.value?.infinite ||
             state.value?.remaining ||
             state.value?.sampling ||
-            (detailsOpen.value &&
-              state.value?.availability !== 'disabled' &&
-              state.value?.availability !== 'unsupported'))
+            (detailsOpen.value && state.value?.availability !== 'disabled'))
       ),
     shouldPoll => (shouldPoll ? resume() : pause())
   );

@@ -35,7 +35,7 @@ export type PromptCacheRenewalSample = {
 };
 
 export type PromptCacheRenewalState = {
-  availability: 'disabled' | 'unavailable' | 'checking' | 'unsupported' | 'ready';
+  availability: 'disabled' | 'unavailable' | 'ready';
   remaining: number;
   infinite: boolean;
   lastError?: string;

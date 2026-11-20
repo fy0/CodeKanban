@@ -154,7 +154,6 @@ type Manager struct {
 	codexRunDrains              map[string]*activeRun
 	promptCacheRenewals         map[string]*promptCacheRenewal
 	promptCacheFailures         map[string]string
-	promptCacheUnsupported      string
 	codexTerminationRequests    map[string]codexTerminationRequest
 	clients                     map[*client]struct{}
 	autoRetryTimers             map[string]*time.Timer
@@ -3343,7 +3342,6 @@ func (m *Manager) AbortSession(sessionID string) error {
 
 func (m *Manager) AbortSessionForUser(sessionID string) error {
 	normalizedSessionID := strings.TrimSpace(sessionID)
-	m.stopPromptCacheRenewal(normalizedSessionID)
 	now := time.Now()
 
 	if err := m.AbortSession(normalizedSessionID); err != nil {
@@ -7090,32 +7088,20 @@ func (m *Manager) waitForCodexRunDrain(ctx context.Context, sessionID string) er
 	for {
 		m.mu.RLock()
 		run := m.codexRunDrains[sessionID]
-		renewal := m.promptCacheRenewals[sessionID]
 		m.mu.RUnlock()
-		if renewal != nil {
-			renewal.preempt()
-		}
-		var done <-chan struct{}
-		if run != nil {
-			done = run.done
-		} else if renewal != nil {
-			done = renewal.done
-		}
-		if done == nil {
+		if run == nil {
 			return nil
 		}
 
 		select {
-		case <-done:
+		case <-run.done:
 			// The drain entry is removed immediately before the done channel is
 			// closed. Re-check it to cover that handoff window.
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-timer.C:
-			if run != nil {
-				m.terminateCodexAppServerRun(run, false)
-				m.broadcastCodexAppServerRuntime(sessionID)
-			}
+			m.terminateCodexAppServerRun(run, false)
+			m.broadcastCodexAppServerRuntime(sessionID)
 			return ErrCodexRunDrainTimeout
 		}
 	}
