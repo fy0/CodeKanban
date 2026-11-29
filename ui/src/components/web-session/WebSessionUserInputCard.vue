@@ -1,7 +1,7 @@
 <template>
   <form
     class="question-card"
-    :class="{ 'is-stale': stale }"
+    :class="{ 'is-embedded': embedded, 'is-stale': stale }"
     :aria-label="t('webSession.userInputTitle')"
     @submit.prevent="advanceOrSubmit"
   >
@@ -62,7 +62,9 @@
       @keydown="handleInputKeydown"
     />
     <div class="question-card-footer">
-      <span class="question-card-hint">{{ t('webSession.userInputWaitingHint') }}</span>
+      <span v-if="!embedded && !submitting" class="question-card-hint">{{
+        t('webSession.userInputWaitingHint')
+      }}</span>
       <button
         class="question-card-later"
         type="button"
@@ -83,6 +85,9 @@
     </div>
     <p v-if="slow" class="question-card-note" aria-live="polite">
       {{ t('webSession.userInputSubmitSlow') }}
+    </p>
+    <p v-if="missingAnswer" class="question-card-note" role="alert">
+      {{ t('webSession.userInputAnswerRequired') }}
     </p>
   </form>
 </template>
@@ -105,6 +110,7 @@ const props = defineProps<{
   stale?: boolean;
   recoveryMessage?: string;
   slow?: boolean;
+  embedded?: boolean;
 }>();
 const emit = defineEmits<{
   'update:selection': [id: string, value: string[]];
@@ -114,18 +120,22 @@ const emit = defineEmits<{
 }>();
 const { t } = useI18n();
 const questionIndex = ref(0);
+const missingAnswer = ref(false);
 const currentQuestion = computed(() => props.questions[questionIndex.value]);
 
 watch(
   () => props.requestKey,
   () => {
     questionIndex.value = 0;
+    missingAnswer.value = false;
   }
 );
 
 function changeQuestion(index: number) {
-  if (!props.submitting)
+  if (!props.submitting) {
+    missingAnswer.value = false;
     questionIndex.value = Math.max(0, Math.min(index, props.questions.length - 1));
+  }
 }
 
 function advanceOrSubmit() {
@@ -139,8 +149,10 @@ function advanceOrSubmit() {
   );
   if (missingIndex >= 0) {
     questionIndex.value = missingIndex;
+    missingAnswer.value = true;
     return;
   }
+  missingAnswer.value = false;
   emit('submit');
 }
 

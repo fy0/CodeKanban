@@ -182,65 +182,84 @@ describe('webSession pending user input', () => {
     );
   });
 
-  it('recovers sourceItemId from payload.iid for older user input history items', async () => {
-    const store = useWebSessionStore();
-    const session = makeSession();
-    const requestID = 'req_input_123';
+  it.each([undefined, 'old-request', 'req_input_123'])(
+    'recovers sourceItemId and clears pending input only for its response (%s)',
+    async responseId => {
+      const store = useWebSessionStore();
+      const session = makeSession();
+      const requestID = 'req_input_123';
 
-    listMock.mockResolvedValue([session]);
-    syncMock.mockResolvedValue({ revision: '2', session: { ...session, revision: '2' } });
-    snapshotMock.mockResolvedValue({
-      revision: '2',
-      session: { ...session, revision: '2' },
-      history: {
-        items: [
-          {
-            id: 'history-item-1',
-            oi: 1,
-            kd: 'system',
-            tp: 'user_input_request',
-            txt: 'Please choose a scope',
-            ts2: Date.parse('2026-04-09T10:00:00.000Z'),
-            dt: {
-              type: 'user_input_request',
-              prompt: 'Please choose a scope',
-              questions: [
-                {
-                  id: 'scope',
-                  header: 'Scope',
-                  question: 'Which scope should I use?',
-                  isOther: false,
-                  isSecret: false,
-                  options: [
-                    {
-                      label: 'Full migration',
-                      description: 'Apply all changes',
-                    },
-                  ],
-                },
-              ],
+      listMock.mockResolvedValue([session]);
+      syncMock.mockResolvedValue({ revision: '2', session: { ...session, revision: '2' } });
+      snapshotMock.mockResolvedValue({
+        revision: '2',
+        session: { ...session, revision: '2' },
+        history: {
+          items: [
+            {
+              id: 'history-item-1',
+              oi: 1,
+              kd: 'system',
+              tp: 'user_input_request',
+              txt: 'Please choose a scope',
+              ts2: Date.parse('2026-04-09T10:00:00.000Z'),
+              dt: {
+                type: 'user_input_request',
+                prompt: 'Please choose a scope',
+                questions: [
+                  {
+                    id: 'scope',
+                    header: 'Scope',
+                    question: 'Which scope should I use?',
+                    isOther: false,
+                    isSecret: false,
+                    options: [
+                      {
+                        label: 'Full migration',
+                        description: 'Apply all changes',
+                      },
+                    ],
+                  },
+                ],
+              },
+              pl: {
+                iid: requestID,
+              },
             },
-            pl: {
-              iid: requestID,
-            },
-          },
-        ],
-        hasMore: false,
-        total: 1,
-      },
-    });
+            ...(responseId
+              ? [
+                  {
+                    id: 'history-item-2',
+                    oi: 2,
+                    kd: 'system',
+                    tp: 'user_input_response',
+                    ts2: Date.parse('2026-04-09T10:00:01.000Z'),
+                    dt: { type: 'user_input_response' },
+                    pl: { iid: responseId },
+                  },
+                ]
+              : []),
+          ],
+          hasMore: false,
+          total: responseId ? 2 : 1,
+        },
+      });
 
-    await store.loadSessions(session.projectId);
-    await store.syncSession(session.projectId, session.id);
+      await store.loadSessions(session.projectId);
+      await store.syncSession(session.projectId, session.id);
 
-    const blocks = store.getBlocks(session.id);
-    expect(blocks).toHaveLength(1);
-    expect(blocks[0]?.sourceItemId).toBe(requestID);
+      const blocks = store.getBlocks(session.id);
+      expect(blocks).toHaveLength(responseId ? 2 : 1);
+      expect(blocks[0]?.sourceItemId).toBe(requestID);
 
-    const pending = store.getPendingUserInput(session.id);
-    expect(pending?.itemId).toBe(requestID);
-    expect(pending?.prompt).toBe('Please choose a scope');
-  });
+      const pending = store.getPendingUserInput(session.id);
+      if (responseId === requestID) expect(pending).toBeNull();
+      else {
+        expect(pending?.itemId).toBe(requestID);
+        expect(pending?.prompt).toBe('Please choose a scope');
+      }
+    }
+  );
 
   it('keeps async questions interactive without entering a blocking input state', async () => {
     const store = useWebSessionStore();

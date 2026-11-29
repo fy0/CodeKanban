@@ -436,7 +436,8 @@ export interface WebSessionBlock {
   level?: 'info' | 'warn' | 'error';
   done?: boolean;
   detail?: WebSessionHistoryDetail;
-  approvalRequest?: { id: string; key: string; timestamp: number };
+  interactionResponse?: { id: string; key: string; timestamp: number };
+  interactionEnded?: boolean;
   payload?: Record<string, unknown>;
   deliveryState?: WebSessionMessageDeliveryState;
   freshContext?: boolean;
@@ -1286,6 +1287,14 @@ function normalizeHistorySourceItemId(
     return payload.iid;
   }
   return null;
+}
+
+function interactionResponseMatchesPending(
+  block: WebSessionBlock,
+  pending: { itemId: string } | null | undefined
+) {
+  const itemId = block.sourceItemId?.trim() || String(block.payload?.iid ?? '').trim();
+  return !itemId || !pending || itemId === pending.itemId;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -4412,7 +4421,8 @@ export const useWebSessionStore = defineStore('web-session', () => {
       return;
     }
     if (
-      block.detail?.type === 'approval_response' ||
+      (block.detail?.type === 'approval_response' &&
+        interactionResponseMatchesPending(block, snapshotApprovalsBySession.value[sessionId])) ||
       block.kind === 'user' ||
       block.itemType === 'run_abort' ||
       block.itemType === 'run_fail'
@@ -4906,7 +4916,11 @@ export const useWebSessionStore = defineStore('web-session', () => {
     const approval = approvalStateFromHistoryBlock(block);
     if (approval) {
       accumulator.pendingApproval = approval;
-    } else if (block.detail?.type === 'approval_response' || block.kind === 'user') {
+    } else if (
+      block.kind === 'user' ||
+      (block.detail?.type === 'approval_response' &&
+        interactionResponseMatchesPending(block, accumulator.pendingApproval))
+    ) {
       accumulator.pendingApproval = null;
     } else if (
       block.itemType === 'run_abort' &&
@@ -4932,7 +4946,11 @@ export const useWebSessionStore = defineStore('web-session', () => {
         requestedAt: block.timestamp,
         stale: false,
       };
-    } else if (block.detail?.type === 'user_input_response' || block.kind === 'user') {
+    } else if (
+      block.kind === 'user' ||
+      (block.detail?.type === 'user_input_response' &&
+        interactionResponseMatchesPending(block, accumulator.pendingUserInput))
+    ) {
       accumulator.pendingUserInput = null;
     } else if (
       block.itemType === 'run_abort' &&

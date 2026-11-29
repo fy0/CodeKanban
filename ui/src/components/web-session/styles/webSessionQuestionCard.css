@@ -9,6 +9,10 @@
   color: var(--app-text-primary, #172238);
   box-shadow: 0 4px 24px rgb(0 0 0 / 5%);
 }
+.question-card.is-embedded,
+.approval-actions {
+  --question-card-control-radius: var(--web-session-interaction-control-radius, 8px);
+}
 .question-card-header,
 .question-card-heading,
 .question-card-navigation,
@@ -167,7 +171,7 @@ button:focus-visible {
   flex-shrink: 0;
   padding: 5px 12px;
   border: 1px solid var(--app-border-color, #ddd);
-  border-radius: 999px;
+  border-radius: var(--question-card-control-radius, 999px);
   background: transparent;
   font-size: 11px;
   line-height: 1.5;

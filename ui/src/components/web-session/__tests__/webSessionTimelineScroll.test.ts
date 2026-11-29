@@ -139,6 +139,23 @@ describe('webSessionTimelineScroll', () => {
     expect(secondScrollTop).toBe(926);
   });
 
+  it('keeps the receipt in place when the pending dock disappears', () => {
+    const adjustment = {
+      autoFollowBottom: true,
+      anchorMatches: true,
+      anchorWasVisible: true,
+      preserveOnResolution: true,
+      previousOffsetPx: 180,
+      currentOffsetPx: 142,
+      previousClientHeight: 600,
+      metrics: { scrollTop: 900, scrollHeight: 2200, clientHeight: 638 },
+    };
+    expect(resolveWebSessionTimelineVisualAnchorScrollTop(adjustment)).toBe(862);
+    expect(
+      resolveWebSessionTimelineVisualAnchorScrollTop({ ...adjustment, anchorWasVisible: false })
+    ).toBeNull();
+  });
+
   it('supports shrinking content and clamps pending input anchor compensation', () => {
     expect(
       resolveWebSessionTimelineVisualAnchorScrollTop({

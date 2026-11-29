@@ -49,7 +49,7 @@ describe('WebSessionPanel Pi reasoning disclosure', () => {
 
   it('folds Pi tool rows through the shared compact projection, by adjacency', () => {
     expect(panelSource).toMatch(
-      /projectWebSessionVisibleTimelineBlocks\(\s*filteredTimelineBlocks\.value,\s*currentSession\.value\?\.agent\s*\)/
+      /projectWebSessionVisibleTimelineBlocks\([^,]+,\s*currentSession\.value\?\.agent\s*\)/
     );
     expect(panelSource).not.toMatch(/projectPiActivityGroups/);
     expect(panelSource).not.toMatch(/isPiActivityGroupMember/);

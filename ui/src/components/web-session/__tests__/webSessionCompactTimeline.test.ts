@@ -374,12 +374,12 @@ describe('approval history projection', () => {
       const visible = projectWebSessionVisibleTimelineBlocks([request, message, response], 'devin');
 
       expect(visible).toHaveLength(2);
-      expect(visible[0]).toBe(message);
-      expect(visible[1]).toMatchObject({
-        id: response.id,
-        key: response.key,
-        orderIndex: response.orderIndex,
-        timestamp: response.timestamp,
+      expect(visible[1]).toBe(message);
+      expect(visible[0]).toMatchObject({
+        id: request.id,
+        key: request.key,
+        orderIndex: request.orderIndex,
+        timestamp: request.timestamp,
         detail: {
           type: 'approval_response',
           prompt: 'Run tool',
@@ -387,7 +387,7 @@ describe('approval history projection', () => {
           approvalKind: 'mcp',
           action,
         },
-        approvalRequest: { id: request.id, key: request.key, timestamp: request.timestamp },
+        interactionResponse: { id: response.id, key: response.key, timestamp: response.timestamp },
       });
       expect([request, message, response]).toEqual(original);
     }
@@ -414,8 +414,11 @@ describe('approval history projection', () => {
       buildApprovalBlock('response-2', 'approval_response', 4),
     ]);
 
-    expect(visible.map(block => block.id)).toEqual(['response-1', 'response-2']);
-    expect(visible.map(block => block.approvalRequest?.id)).toEqual(['request-1', 'request-2']);
+    expect(visible.map(block => block.id)).toEqual(['request-1', 'request-2']);
+    expect(visible.map(block => block.interactionResponse?.id)).toEqual([
+      'response-1',
+      'response-2',
+    ]);
   });
 
   it('uses request IDs rather than identical prompts to match concurrent approvals', () => {
@@ -425,8 +428,8 @@ describe('approval history projection', () => {
       buildApprovalBlock('response-1', 'approval_response', 3, { payload: { iid: 'tool-1' } }),
     ]);
 
-    expect(visible.map(block => block.id)).toEqual(['request-2', 'response-1']);
-    expect(visible[1]!.approvalRequest?.id).toBe('request-1');
+    expect(visible.map(block => block.id)).toEqual(['request-1', 'request-2']);
+    expect(visible[0]!.interactionResponse?.id).toBe('response-1');
   });
 
   it.each([
@@ -500,7 +503,7 @@ describe('approval history projection', () => {
       buildCommandBlock('after', { orderIndex: 5 }),
     ]);
 
-    expect(visible.map(block => block.id)).toEqual(['before', 'during', 'response', 'after']);
+    expect(visible.map(block => block.id)).toEqual(['before', 'request', 'during', 'after']);
     expect(visible.every(block => !block.tool?.commandGroup)).toBe(true);
   });
 });

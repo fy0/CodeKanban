@@ -36,7 +36,7 @@
   align-items: center;
   min-width: 0;
   min-height: 38px;
-  border-radius: 24px;
+  border-radius: var(--question-card-control-radius, 24px);
   background: transparent;
 }
 
@@ -131,7 +131,7 @@
 .user-input-custom {
   gap: 12px;
   padding: 6px;
-  border-radius: 16px;
+  border-radius: var(--question-card-control-radius, 16px);
 }
 
 .user-input-custom :deep(.n-input) {

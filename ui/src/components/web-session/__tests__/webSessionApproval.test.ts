@@ -4,19 +4,24 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { computed, defineComponent, reactive, ref, type ComputedRef, type Ref } from 'vue';
 import { mount } from '@vue/test-utils';
+import { createI18n } from 'vue-i18n';
 import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 import zhCN from '@/i18n/locales/zh-CN';
 import WebSessionApprovalHistory from '../WebSessionApprovalHistory.vue';
+import WebSessionApprovalActions from '../WebSessionApprovalActions.vue';
 
 const panelSource = readFileSync(resolve(__dirname, '../WebSessionPanel.vue'), 'utf8');
 const setupSource = panelSource.split('<script setup lang="ts">')[1]!.split('</script>')[0]!;
 const parsedSource = ts.createSourceFile('panel.ts', setupSource, ts.ScriptTarget.Latest, true);
 const selectedNames = new Set([
   'pendingApproval',
+  'approvalSubmitOwners',
   'approvalSubmitting',
   'canApproveWithYolo',
   'handleApproval',
+  'interactionAttemptKey',
+  'startInteractionAttempt',
 ]);
 const approvalSource = parsedSource.statements
   .filter(statement => {
@@ -33,8 +38,6 @@ const approvalSource = parsedSource.statements
 const compiledSource = ts.transpileModule(approvalSource, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
 }).outputText;
-const actionTemplate =
-  '<div>' + panelSource.split('<div class="approval-actions">')[1]!.split('</div>')[0] + '</div>';
 type Approval = { itemId: string; requestedAt: string; actionable: boolean; stale: boolean };
 type ApprovalAction = 'approve' | 'reject' | 'approve_yolo';
 type Session = { id: string; agent: string; permissionLevel: string };
@@ -53,12 +56,20 @@ function createHarness(agent = 'devin', permissionLevel = 'elevated') {
     rejectSession: vi.fn().mockResolvedValue(undefined),
   };
   const message = { info: vi.fn(), error: vi.fn() };
+  const interactionAttempts = ref<Record<string, { phase: string; error?: string }>>({});
   const dependencies = {
     computed,
     ref,
     currentRealSession,
     webSessionStore,
     message,
+    interactionAttempts,
+    stoppingInteraction: ref(''),
+    visibleBlocks: computed(() => {
+      const approval = approvals.get(currentRealSession.value?.id ?? '');
+      return approval ? [{ key: approval.itemId }] : [];
+    }),
+    isWebSessionPendingInteraction: () => true,
     t: (key: string) =>
       key === 'webSession.approvalApproveYolo' ? zhCN.webSession.approvalApproveYolo : key,
     formatSessionInteractionError: (error: Error) => error.message,
@@ -80,18 +91,18 @@ function createHarness(agent = 'devin', permissionLevel = 'elevated') {
 function mountActions(harness: ReturnType<typeof createHarness>) {
   return mount(
     defineComponent({
-      setup: () => ({ ...harness, handleAbortCurrent: vi.fn() }),
-      template: actionTemplate,
+      components: { WebSessionApprovalActions },
+      setup: () => harness,
+      template: `<WebSessionApprovalActions
+        :disabled="!pendingApproval?.actionable || pendingApproval.stale"
+        :submitting="approvalSubmitting"
+        :can-approve-with-yolo="canApproveWithYolo"
+        @decide="handleApproval"
+      />`,
     }),
     {
       global: {
-        stubs: {
-          NButton: {
-            props: ['disabled', 'loading'],
-            emits: ['click'],
-            template: `<button :disabled="disabled || loading" @click="$emit('click')"><slot /></button>`,
-          },
-        },
+        plugins: [createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zhCN } })],
       },
     }
   );
@@ -226,7 +237,10 @@ describe.each(['devin', 'claude'])('%s approval mode transition', agent => {
     harness.webSessionStore.updatePermissionLevel.mockRejectedValueOnce(new Error('mode failed'));
     await harness.handleApproval('approve_yolo');
     expect(harness.webSessionStore.approveSession).not.toHaveBeenCalled();
-    expect(harness.message.error).toHaveBeenCalledWith('mode failed');
+    expect(harness.interactionAttempts.value['session-1:tool-1']).toEqual({
+      phase: 'error',
+      error: 'mode failed',
+    });
     expect(harness.approvalSubmitting.value).toBe(false);
     await harness.handleApproval('approve_yolo');
     expect(harness.webSessionStore.approveSession).toHaveBeenCalledOnce();

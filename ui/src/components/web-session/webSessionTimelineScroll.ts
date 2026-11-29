@@ -14,6 +14,7 @@ export interface WebSessionTimelineVisualAnchorAdjustment {
   autoFollowBottom: boolean;
   anchorMatches: boolean;
   anchorWasVisible: boolean;
+  preserveOnResolution?: boolean;
   previousOffsetPx: number;
   currentOffsetPx: number;
   previousClientHeight: number;
@@ -45,13 +46,14 @@ export function resolveWebSessionTimelineVisualAnchorScrollTop({
   autoFollowBottom,
   anchorMatches,
   anchorWasVisible,
+  preserveOnResolution = false,
   previousOffsetPx,
   currentOffsetPx,
   previousClientHeight,
   metrics,
 }: WebSessionTimelineVisualAnchorAdjustment): number | null {
   if (
-    autoFollowBottom ||
+    (autoFollowBottom && !preserveOnResolution) ||
     !anchorMatches ||
     !anchorWasVisible ||
     !Number.isFinite(previousOffsetPx) ||
@@ -60,8 +62,9 @@ export function resolveWebSessionTimelineVisualAnchorScrollTop({
     !Number.isFinite(metrics.scrollTop) ||
     !Number.isFinite(metrics.scrollHeight) ||
     !Number.isFinite(metrics.clientHeight) ||
-    Math.abs(previousClientHeight - metrics.clientHeight) >
-      WEB_SESSION_TIMELINE_SCROLL_UP_EPSILON_PX
+    (!preserveOnResolution &&
+      Math.abs(previousClientHeight - metrics.clientHeight) >
+        WEB_SESSION_TIMELINE_SCROLL_UP_EPSILON_PX)
   ) {
     return null;
   }

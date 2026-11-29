@@ -239,6 +239,7 @@
 }
 
 .timeline-search-role-highlight,
+:deep(.interaction-card .timeline-search-role-highlight),
 :deep(.approval-history-label.timeline-search-role-highlight) {
   border-radius: 4px;
   background: color-mix(in srgb, var(--n-warning-color, #f0a020) 28%, transparent) !important;
@@ -247,6 +248,7 @@
 }
 
 .timeline-search-role-highlight-active,
+:deep(.interaction-card .timeline-search-role-highlight-active),
 :deep(.approval-history-label.timeline-search-role-highlight-active) {
   background: color-mix(in srgb, var(--n-primary-color) 22%, transparent) !important;
   color: var(--n-primary-color) !important;
@@ -1408,6 +1410,13 @@
   min-width: 0;
 }
 
+.pending-interaction-dock {
+  display: flex;
+  justify-content: flex-end;
+  flex: none;
+  padding: 4px 12px;
+}
+
 .runtime-question-reminder {
   display: inline-flex;
   align-items: center;
@@ -1424,6 +1433,10 @@
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.pending-interaction-dock .runtime-question-reminder {
+  border-radius: var(--web-session-interaction-control-radius);
 }
 
 .runtime-question-reminder:hover {
@@ -1993,7 +2006,7 @@
   color: var(--n-text-color-3);
 }
 
-.approval-card:not(.history-interaction-card)::before {
+.approval-card::before {
   content: '';
   position: absolute;
   inset: 0 auto 0 0;
@@ -2008,22 +2021,6 @@
 .approval-card > * {
   position: relative;
   z-index: 1;
-}
-
-.history-interaction-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.history-interaction-card.type-approval-approve {
-  border-color: color-mix(in srgb, var(--app-success, #10b981) 34%, transparent);
-  background: color-mix(in srgb, var(--app-success, #10b981) 8%, var(--app-surface-raised, #fff));
-}
-
-.history-interaction-card.type-approval-reject {
-  border-color: color-mix(in srgb, var(--app-error, #ef4444) 34%, transparent);
-  background: color-mix(in srgb, var(--app-error, #ef4444) 8%, var(--app-surface-raised, #fff));
 }
 
 .approval-card.is-stale {
@@ -2050,33 +2047,12 @@
   font-weight: 600;
 }
 
-.approval-badge.state-approval-approve {
-  background: var(--app-success, #10b981);
-}
-
-.approval-badge.state-approval-reject {
-  background: var(--app-error, #ef4444);
-}
-
-.approval-badge.state-user-input-request,
-.approval-badge.state-user-input-response {
-  background: linear-gradient(
-    135deg,
-    var(--web-session-approval-accent) 0%,
-    var(--web-session-approval-accent-strong) 100%
-  );
-}
-
 .approval-prompt {
   margin-top: 8px;
   font-size: 12px;
   line-height: 1.55;
   color: var(--app-text-color, var(--n-text-color-1, #111827));
   white-space: pre-wrap;
-}
-
-.history-interaction-prompt {
-  margin-top: 0;
 }
 
 .approval-note {
@@ -2115,84 +2091,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.user-input-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.history-question-list,
-.history-answer-list {
-  gap: 8px;
-}
-
-.user-input-question {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  padding-top: 2px;
-}
-
-.user-input-question + .user-input-question {
-  border-top: 1px dashed var(--n-border-color);
-  padding-top: 10px;
-}
-
-.history-question-card,
-.history-answer-card {
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--n-border-color);
-  background: var(--app-surface-color, #fff);
-}
-
-.history-option-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.history-option-row {
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--app-surface-color, #fff);
-  border: 1px solid var(--n-border-color);
-}
-
-.history-option-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--app-text-color, var(--n-text-color-1, #111827));
-}
-
-.history-option-description,
-.history-question-note {
-  margin-top: 4px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--n-text-color-3);
-}
-
-.history-answer-values {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.history-answer-chip {
-  display: inline-flex;
-  align-items: center;
-  min-height: 28px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--n-border-color) 72%, var(--app-surface-color, #fff));
-  border: 1px solid var(--n-border-color);
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--app-text-color, var(--n-text-color-1, #111827));
 }
 
 .empty-state {

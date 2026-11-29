@@ -90,8 +90,10 @@ export function resolveWebSessionConversationSearchText(block: WebSessionBlock) 
       block.detail?.approvalKind ?? '',
       block.detail?.command ?? '',
       stringifySearchValue(block.detail?.questions),
-      stringifySearchValue(block.detail?.answers),
-      stringifySearchValue(block.payload)
+      stringifySearchValue(
+        block.detail?.answers?.map(answer => (answer.masked ? { ...answer, values: [] } : answer))
+      ),
+      stringifySearchValue(block.detail?.type === 'user_input_response' ? undefined : block.payload)
     );
   }
   return values.filter(Boolean).join('\n').toLowerCase();
@@ -247,7 +249,7 @@ export function matchesWebSessionConversationSearchTarget(
   ) {
     return false;
   }
-  if (match.id && (block.id === match.id || block.approvalRequest?.id === match.id)) {
+  if (match.id && (block.id === match.id || block.interactionResponse?.id === match.id)) {
     return true;
   }
   if (match.toolId && block.tool?.id === match.toolId) {

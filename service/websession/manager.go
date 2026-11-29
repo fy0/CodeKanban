@@ -6788,6 +6788,7 @@ func (m *Manager) respondToApproval(sessionID, action string) error {
 			RunID:     utils.NewID(),
 			Timestamp: now,
 			Payload: map[string]any{
+				"iid":     pending.ItemID,
 				"act":     action,
 				"prompt":  pending.Prompt,
 				"command": pending.Command,
@@ -6825,7 +6826,7 @@ func (m *Manager) respondToApproval(sessionID, action string) error {
 				return err
 			}
 			now := time.Now()
-			_, _ = m.appendAndBroadcast(context.Background(), sessionID, record, Event{ID: utils.NewID(), Type: "approval_res", RunID: run.runID, ParentID: run.assistantMessageID, Timestamp: now, Payload: map[string]any{"act": action, "prompt": pending.Prompt, "command": pending.Command}})
+			_, _ = m.appendAndBroadcast(context.Background(), sessionID, record, Event{ID: utils.NewID(), Type: "approval_res", RunID: run.runID, ParentID: run.assistantMessageID, Timestamp: now, Payload: map[string]any{"iid": pending.ItemID, "act": action, "prompt": pending.Prompt, "command": pending.Command}})
 			_ = m.updateRuntimeState(context.Background(), sessionID, applyAssistantStateUpdates(map[string]any{"updated_at": now}, AssistantStateWorking, now))
 			m.broadcastSessionSummary(context.Background(), sessionID)
 			return nil
@@ -6854,6 +6855,7 @@ func (m *Manager) respondToApproval(sessionID, action string) error {
 			TurnID:    pending.TurnID,
 			Timestamp: now,
 			Payload: map[string]any{
+				"iid":     pending.ItemID,
 				"act":     action,
 				"prompt":  pending.Prompt,
 				"command": pending.Command,

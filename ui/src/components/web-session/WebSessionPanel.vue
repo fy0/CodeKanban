@@ -949,7 +949,7 @@
                     `kind-${item.kind}`,
                     {
                       'is-compact-activity':
-                        isApprovalHistoryBlock(item) || isReasoningDisclosureBlock(item),
+                        isLegacyPlanApproval(item) || isReasoningDisclosureBlock(item),
                     },
                   ]"
                   :data-timeline-key="item.key"
@@ -1470,127 +1470,96 @@
                   </div>
 
                   <WebSessionApprovalHistory
-                    v-else-if="isApprovalHistoryBlock(item)"
-                    :label="historyInteractionTitle(item)"
-                    :state="historyApprovalState(item)"
-                    :prompt="historyInteractionPrompt(item)"
-                    :command="historyInteractionCommand(item)"
-                    :time="historyApprovalTime(item)"
-                    :time-title="historyApprovalTimeTitle(item)"
+                    v-else-if="isLegacyPlanApproval(item)"
+                    :label="interactionStatus(item)"
+                    :state="legacyPlanApprovalState(item)"
+                    :prompt="interactionPrompt(item)"
+                    :command="interactionCommand(item)"
+                    :time="interactionTime(item, false)"
+                    :time-title="interactionTime(item, true)"
                     :search-match="isTimelineSearchBlockMatch(item)"
                     :search-active="isTimelineSearchBlockActive(item)"
                   />
 
-                  <div
-                    v-else-if="item.kind === 'system' && item.detail"
-                    class="timeline-history-card-shell"
+                  <WebSessionInteractionCard
+                    v-else-if="getWebSessionInteractionKind(item)"
+                    :title="interactionTitle(item)"
+                    :state="interactionState(item)"
+                    :status="interactionStatus(item)"
+                    :time="interactionTime(item, false)"
+                    :time-title="interactionTime(item, true)"
+                    :error="interactionError(item)"
+                    :search-match="isTimelineSearchBlockMatch(item)"
+                    :search-active="isTimelineSearchBlockActive(item)"
                   >
-                    <div
-                      class="approval-card history-interaction-card"
-                      :class="historyInteractionCardClass(item)"
-                    >
-                      <div class="approval-card-header">
-                        <span
-                          class="approval-badge"
-                          :class="[
-                            historyInteractionBadgeClass(item),
-                            {
-                              'timeline-search-role-highlight': isTimelineSearchBlockMatch(item),
-                              'timeline-search-role-highlight-active':
-                                isTimelineSearchBlockActive(item),
-                            },
-                          ]"
-                        >
-                          {{ historyInteractionTitle(item) }}
-                        </span>
-                        <span class="approval-time" :title="formatDateTime(item.timestamp)">
-                          {{ formatTime(item.timestamp) }}
-                        </span>
-                      </div>
-
-                      <div
-                        v-if="historyInteractionPrompt(item)"
-                        class="approval-prompt history-interaction-prompt"
+                    <WebSessionUserInputCard
+                      v-if="
+                        timelinePendingUserInput &&
+                        isWebSessionPendingInteraction(
+                          item,
+                          'user_input',
+                          timelinePendingUserInput
+                        ) &&
+                        !interactionNeedsRefresh(item)
+                      "
+                      :request-key="pendingUserInputSyncKey"
+                      :questions="timelinePendingUserInput.questions"
+                      :selections="userInputSelections"
+                      :drafts="userInputDrafts"
+                      :prompt="timelinePendingUserInput.prompt"
+                      :disabled="
+                        isUserInputInteractionDisabled || interactionState(item) === 'submitting'
+                      "
+                      :submitting="interactionState(item) === 'submitting'"
+                      :stale="timelinePendingUserInput.stale"
+                      :recovery-message="timelinePendingUserInput.recoveryMessage"
+                      :slow="showUserInputSubmitSlowHint"
+                      embedded
+                      @update:selection="handleUserInputSelectionUpdate"
+                      @update:draft="handleUserInputDraftUpdate"
+                      @submit="handleUserInputSubmit"
+                      @stop="handleStopInteraction(item)"
+                    />
+                    <template v-else>
+                      <WebSessionInteractionReceipt
+                        :prompt="interactionPrompt(item)"
+                        :command="interactionCommand(item)"
+                        :questions="item.detail?.questions"
+                        :answers="item.detail?.answers"
+                        :note="interactionNote(item)"
+                      />
+                      <WebSessionApprovalActions
+                        v-if="
+                          timelinePendingApproval &&
+                          isWebSessionPendingInteraction(
+                            item,
+                            'approval',
+                            timelinePendingApproval
+                          ) &&
+                          !interactionNeedsRefresh(item)
+                        "
+                        :disabled="
+                          timelinePendingApproval.stale || !timelinePendingApproval.actionable
+                        "
+                        :submitting="interactionState(item) === 'submitting'"
+                        :can-approve-with-yolo="canApproveWithYolo"
+                        @decide="handleApproval"
+                        @stop="handleStopInteraction(item)"
+                      />
+                      <n-button
+                        v-if="interactionNeedsRefresh(item)"
+                        size="small"
+                        secondary
+                        :theme-overrides="{
+                          borderRadiusSmall: 'var(--web-session-interaction-control-radius)',
+                        }"
+                        :loading="interactionState(item) === 'submitting'"
+                        @click="void refreshInteractionResult(item)"
                       >
-                        {{ historyInteractionPrompt(item) }}
-                      </div>
-
-                      <pre
-                        v-if="historyInteractionCommand(item)"
-                        class="approval-command history-interaction-command"
-                        >{{ historyInteractionCommand(item) }}</pre
-                      >
-
-                      <div
-                        v-if="item.detail.questions?.length"
-                        class="history-question-list user-input-card"
-                      >
-                        <div
-                          v-for="question in item.detail.questions"
-                          :key="`${item.id}:${question.id}`"
-                          class="user-input-question history-question-card"
-                        >
-                          <div class="user-input-question-header">
-                            {{ historyQuestionTitle(question) }}
-                          </div>
-                          <div
-                            v-if="
-                              question.header &&
-                              question.question &&
-                              question.header !== question.question
-                            "
-                            class="user-input-question-copy"
-                          >
-                            {{ question.question }}
-                          </div>
-                          <div v-if="question.options.length > 0" class="history-option-list">
-                            <div
-                              v-for="option in question.options"
-                              :key="`${question.id}:${option.label}`"
-                              class="history-option-row"
-                            >
-                              <div class="history-option-label">{{ option.label }}</div>
-                              <div v-if="option.description" class="history-option-description">
-                                {{ option.description }}
-                              </div>
-                            </div>
-                          </div>
-                          <div
-                            v-if="question.isOther || question.options.length === 0"
-                            class="history-question-note"
-                          >
-                            {{
-                              question.isSecret
-                                ? t('webSession.historySecretInput')
-                                : t('webSession.historyFreeformInput')
-                            }}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div
-                        v-if="item.detail.answers?.length"
-                        class="history-answer-list user-input-card"
-                      >
-                        <div
-                          v-for="answer in item.detail.answers"
-                          :key="`${item.id}:${answer.id}`"
-                          class="user-input-question history-answer-card"
-                        >
-                          <div class="user-input-question-header">{{ answer.label }}</div>
-                          <div class="history-answer-values">
-                            <span
-                              v-for="value in formatHistoryAnswerValues(answer)"
-                              :key="`${answer.id}:${value}`"
-                              class="history-answer-chip"
-                            >
-                              {{ value }}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+                        {{ t('webSession.interactionRefreshResult') }}
+                      </n-button>
+                    </template>
+                  </WebSessionInteractionCard>
 
                   <div v-else class="timeline-message-row">
                     <n-tooltip
@@ -1843,7 +1812,7 @@
                   </n-button>
 
                   <div
-                    v-if="pendingApproval"
+                    v-if="pendingApproval?.kind === 'plan_approval'"
                     class="approval-card"
                     :class="{ 'is-stale': pendingApproval.stale || !pendingApproval.actionable }"
                   >
@@ -1937,29 +1906,6 @@
                       </n-button>
                     </div>
                   </div>
-
-                  <div
-                    v-else-if="pendingUserInput && !inlinePlanChoice"
-                    ref="pendingUserInputCardRef"
-                    :key="pendingUserInput.itemId"
-                  >
-                    <WebSessionUserInputCard
-                      :request-key="pendingUserInputSyncKey"
-                      :questions="pendingUserInput.questions"
-                      :selections="userInputSelections"
-                      :drafts="userInputDrafts"
-                      :prompt="pendingUserInput.prompt"
-                      :disabled="isUserInputInteractionDisabled"
-                      :submitting="isSubmittingUserInput"
-                      :stale="pendingUserInput.stale"
-                      :recovery-message="pendingUserInput.recoveryMessage"
-                      :slow="showUserInputSubmitSlowHint"
-                      @update:selection="handleUserInputSelectionUpdate"
-                      @update:draft="handleUserInputDraftUpdate"
-                      @submit="handleUserInputSubmit"
-                      @stop="handleAbortCurrent"
-                    />
-                  </div>
                 </div>
               </div>
             </div>
@@ -2049,6 +1995,21 @@
             <div v-if="isCurrentSessionGoalModeBlocked" class="goal-empty">
               {{ goalModeUnavailableMessage() }}
             </div>
+          </div>
+
+          <div
+            v-if="showPendingInteractionLocator && !timelineHydrationBlocking"
+            class="pending-interaction-dock"
+          >
+            <button
+              type="button"
+              class="runtime-question-reminder"
+              @click="void locatePendingInteraction()"
+            >
+              <n-icon size="16"><ChatbubbleEllipsesOutline /></n-icon>
+              <span>{{ t('webSession.interactionLocate') }}</span>
+              <span aria-hidden="true">↑</span>
+            </button>
           </div>
 
           <div
@@ -3724,7 +3685,6 @@ import {
   type WebSessionBlock,
   type WebSessionDraftState,
   type WebSessionHistoryPage,
-  type WebSessionHistoryAnswerEntry,
   type WebSessionLiveState,
   type WebSessionPendingInput,
   type WebSessionScheduledInput,
@@ -3789,6 +3749,15 @@ import WebSessionMobileSessionDrawer from '@/components/web-session/WebSessionMo
 import WebSessionScheduledSendDialog from '@/components/web-session/WebSessionScheduledSendDialog.vue';
 import WebSessionReasoningSummary from '@/components/web-session/WebSessionReasoningSummary.vue';
 import WebSessionApprovalHistory from '@/components/web-session/WebSessionApprovalHistory.vue';
+import WebSessionApprovalActions from '@/components/web-session/WebSessionApprovalActions.vue';
+import WebSessionInteractionCard from '@/components/web-session/WebSessionInteractionCard.vue';
+import WebSessionInteractionReceipt from '@/components/web-session/WebSessionInteractionReceipt.vue';
+import {
+  getWebSessionInteractionKind,
+  isWebSessionPendingInteraction,
+  prepareWebSessionInteractionRows,
+  withWebSessionPendingInteraction,
+} from '@/components/web-session/webSessionInteractionTimeline';
 import WebSessionStreamingMarkdown from '@/components/web-session/WebSessionStreamingMarkdown.vue';
 import WebSessionSidebar from '@/components/web-session/WebSessionSidebar.vue';
 import { useWebSessionSidebarResize } from '@/components/web-session/useWebSessionSidebarResize';
@@ -4354,7 +4323,6 @@ const webSessionDevMode = computed(() => isWebSessionDevMode(route.query));
 const virtualTabsRef = ref<{ scrollToActive: () => void } | null>(null);
 const timelineScrollRef = ref<HTMLDivElement | null>(null);
 const timelineListRef = ref<HTMLDivElement | null>(null);
-const pendingUserInputCardRef = ref<HTMLDivElement | null>(null);
 const timelineUserMessageElements = new Map<string, HTMLElement>();
 const timelineBlockElements = new Map<string, HTMLElement>();
 const asyncUserInputCards = new Map<string, InstanceType<typeof WebSessionAsyncUserInput>>();
@@ -4382,7 +4350,7 @@ const devCyberPolicySessionId = ref('');
 const lastTimelineScrollTop = ref(0);
 let timelineScrollSyncVersion = 0;
 let timelineScrollSyncScheduled = false;
-let pendingUserInputTimelineAnchor: {
+let pendingInteractionTimelineAnchor: {
   sessionId: string;
   requestKey: string;
   offsetPx: number;
@@ -6056,27 +6024,6 @@ function isPlanChoiceRequestBlock(block: WebSessionBlock) {
   );
 }
 
-// The runtime strip already renders the actionable approval card; hiding the
-// matching history card while the request is still pending avoids showing the
-// same prompt twice. Once resolved the card stays in history as the record.
-function isPendingApprovalRequestBlock(block: WebSessionBlock) {
-  const pending = pendingApproval.value;
-  if (!pending?.itemId || block.detail?.type !== 'approval_request') {
-    return false;
-  }
-  return (block.sourceItemId?.trim() || block.id) === pending.itemId;
-}
-
-// The runtime card includes the question and its controls while awaiting input.
-// Restore the history record after the request has been answered.
-function isPendingUserInputRequestBlock(block: WebSessionBlock) {
-  const pending = pendingUserInput.value;
-  if (!pending?.itemId || block.detail?.type !== 'user_input_request') {
-    return false;
-  }
-  return (block.sourceItemId?.trim() || block.id) === pending.itemId;
-}
-
 const knownSubAgents = computed<WebSessionSubAgent[]>(() =>
   currentRealSession.value ? webSessionStore.getSubAgents(currentRealSession.value.id) : []
 );
@@ -6158,6 +6105,41 @@ const pendingApproval = computed(() =>
 const pendingUserInput = computed(() =>
   currentRealSession.value ? webSessionStore.getPendingUserInput(currentRealSession.value.id) : null
 );
+const latestPlanBlock = computed(() => {
+  for (let index = blocks.value.length - 1; index >= 0; index -= 1) {
+    const block = blocks.value[index];
+    if (block?.kind === 'tool' && block.tool && isPlanTool(block.tool)) return block;
+  }
+  return null;
+});
+const latestPlanToolId = computed(() => latestPlanBlock.value?.tool?.id ?? '');
+const inlinePlanChoice = computed<InlinePlanChoice | null>(() => {
+  const request = pendingUserInput.value;
+  if (!request || request.stale || !latestPlanToolId.value) return null;
+  const question = request.questions[0];
+  if (request.questions.length !== 1 || !isPlanChoiceQuestion(question)) return null;
+  return {
+    questionId: question.id,
+    prompt: request.prompt?.trim() || question.question?.trim() || question.header?.trim() || '',
+    options: question.options.map(option => ({
+      label: option.label,
+      isExecute: isExecutePlanOption(option),
+    })),
+  };
+});
+const timelinePendingApproval = computed(() =>
+  pendingApproval.value?.kind === 'plan_approval' ? null : pendingApproval.value
+);
+const timelinePendingUserInput = computed(() =>
+  inlinePlanChoice.value ? null : pendingUserInput.value
+);
+type InteractionAttempt = {
+  phase: 'submitting' | 'unconfirmed' | 'refreshing' | 'error';
+  error?: string;
+  draftKey?: string;
+};
+const interactionAttempts = ref<Record<string, InteractionAttempt>>({});
+const stoppingInteraction = ref('');
 
 function shouldRenderToolBlockInTimeline(block: WebSessionBlock) {
   if (block.kind !== 'tool' || !block.tool) {
@@ -6190,13 +6172,16 @@ const filteredTimelineBlocks = computed(() =>
     if (!showWebSessionReasoning.value && isReasoningBlock(block) && !isPiReasoningBlock(block)) {
       return false;
     }
-    if (isPlanChoiceRequestBlock(block)) {
+    if (
+      isPlanChoiceRequestBlock(block) &&
+      !isWebSessionPendingInteraction(block, 'user_input', timelinePendingUserInput.value)
+    ) {
       return false;
     }
-    if (isPendingApprovalRequestBlock(block)) {
-      return false;
-    }
-    if (isPendingUserInputRequestBlock(block)) {
+    if (
+      isLegacyPlanApproval(block) &&
+      isWebSessionPendingInteraction(block, 'approval', pendingApproval.value)
+    ) {
       return false;
     }
     if (!shouldRenderToolBlockInTimeline(block)) {
@@ -6205,8 +6190,51 @@ const filteredTimelineBlocks = computed(() =>
     return true;
   })
 );
-const visibleBlocks = computed(() =>
-  projectWebSessionVisibleTimelineBlocks(filteredTimelineBlocks.value, currentSession.value?.agent)
+const interactionFallbacks = computed<{ sessionId: string; rows: WebSessionBlock[] }>(previous => {
+  const sessionId = currentRealSession.value?.id ?? '';
+  const sourceRows = prepareWebSessionInteractionRows(liveBlocks.value);
+  const sourceKeys = new Set(sourceRows.map(block => block.key));
+  const retained =
+    previous?.sessionId === sessionId
+      ? previous.rows.filter(block => !sourceKeys.has(block.key))
+      : [];
+  const withApproval = withWebSessionPendingInteraction(
+    [...sourceRows, ...retained],
+    'approval',
+    timelinePendingApproval.value
+  );
+  const withInput = withWebSessionPendingInteraction(
+    withApproval,
+    'user_input',
+    timelinePendingUserInput.value
+  );
+  return { sessionId, rows: withInput.filter(block => !sourceKeys.has(block.key)) };
+});
+const visibleBlocks = computed(() => {
+  const rows = prepareWebSessionInteractionRows(filteredTimelineBlocks.value);
+  if (!getCurrentTimelineEdgeWindow() && interactionFallbacks.value.rows.length) {
+    const keys = new Set(rows.map(row => row.key));
+    for (const fallback of interactionFallbacks.value.rows) {
+      if (keys.has(fallback.key)) continue;
+      const index = rows.findIndex(row => row.timestamp > fallback.timestamp);
+      rows.splice(index < 0 ? rows.length : index, 0, fallback);
+    }
+  }
+  return projectWebSessionVisibleTimelineBlocks(rows, currentSession.value?.agent);
+});
+const pendingTimelineInteraction = computed(() =>
+  visibleBlocks.value.find(
+    block =>
+      isWebSessionPendingInteraction(block, 'approval', timelinePendingApproval.value) ||
+      isWebSessionPendingInteraction(block, 'user_input', timelinePendingUserInput.value)
+  )
+);
+const showPendingInteractionLocator = computed(() =>
+  Boolean(
+    pendingTimelineInteraction.value ||
+      ((getCurrentTimelineEdgeWindow() || webSessionCatchUpActive.value) &&
+        (timelinePendingApproval.value || timelinePendingUserInput.value))
+  )
 );
 const {
   inputRef: timelineSearchInputRef,
@@ -6284,16 +6312,6 @@ const visibleRawTimelineBlockKeys = computed(() => {
   });
   return keys;
 });
-const latestPlanBlock = computed(() => {
-  for (let index = blocks.value.length - 1; index >= 0; index -= 1) {
-    const block = blocks.value[index];
-    if (block?.kind === 'tool' && block.tool && isPlanTool(block.tool)) {
-      return block;
-    }
-  }
-  return null;
-});
-const latestPlanToolId = computed(() => latestPlanBlock.value?.tool?.id ?? '');
 const latestPlanItemId = computed(() => latestPlanBlock.value?.id ?? '');
 const latestPlanMarkdown = computed(() => latestPlanBlock.value?.tool?.output?.trim() ?? '');
 const hasUserMessageAfterLatestPlan = computed(() => {
@@ -6342,7 +6360,16 @@ const streamingMarkdownTargets = computed(() =>
     return targets;
   })
 );
-const approvalSubmitting = ref(false);
+const approvalSubmitOwners = ref(new Set<string>());
+const approvalSubmitting = computed(() => {
+  const sessionId = currentRealSession.value?.id;
+  const approval = pendingApproval.value;
+  return Boolean(
+    sessionId &&
+      approval &&
+      approvalSubmitOwners.value.has(`${sessionId}:${approval.itemId}:${approval.requestedAt}`)
+  );
+});
 const canApproveWithYolo = computed(
   () =>
     (currentRealSession.value?.agent === 'devin' || currentRealSession.value?.agent === 'claude') &&
@@ -6573,24 +6600,6 @@ function clearUserInputDraftStorage(key: string) {
     activeUserInputDraftStorageKey = '';
   }
 }
-const inlinePlanChoice = computed<InlinePlanChoice | null>(() => {
-  const request = pendingUserInput.value;
-  if (!request || request.stale || !latestPlanToolId.value) {
-    return null;
-  }
-  const question = request.questions[0];
-  if (request.questions.length !== 1 || !isPlanChoiceQuestion(question)) {
-    return null;
-  }
-  return {
-    questionId: question.id,
-    prompt: request.prompt?.trim() || question.question?.trim() || question.header?.trim() || '',
-    options: question.options.map(option => ({
-      label: option.label,
-      isExecute: isExecutePlanOption(option),
-    })),
-  };
-});
 const isLatestPlanActionable = computed(() =>
   isWebSessionLatestPlanActionable({
     hasPlan: Boolean(latestPlanToolId.value),
@@ -7007,6 +7016,22 @@ async function locatePendingAsyncUserInput() {
   await asyncUserInputCards.get(target.key)?.reveal();
   if (currentRealSession.value?.id !== sessionId) return;
   scrollToTimelineBlock(target.key, undefined, 'auto');
+}
+
+async function locatePendingInteraction() {
+  const sessionId = currentRealSession.value?.id;
+  if (!sessionId) return;
+  cancelTimelinePositionRestore();
+  resetTimelineEdgeWindow();
+  stopWebSessionCatchUp('locate-pending-interaction');
+  await nextTick();
+  const item = pendingTimelineInteraction.value;
+  if (currentRealSession.value?.id !== sessionId || !item) return;
+  scrollToTimelineBlock(item.key, undefined, 'auto');
+  timelineBlockElements
+    .get(item.key)
+    ?.querySelector<HTMLElement>('[data-interaction-heading]')
+    ?.focus({ preventScroll: true });
 }
 
 function readTimelineViewportUserMessageCandidates() {
@@ -8849,6 +8874,7 @@ const liveStateLabel = computed(() => {
   }
 });
 const liveStateDetail = computed(() => {
+  if (timelinePendingApproval.value || timelinePendingUserInput.value) return '';
   if (hasRecoveredRuntimeRequest.value) {
     return recoveredRuntimeHint.value;
   }
@@ -9768,7 +9794,9 @@ const timelineContentVersion = computed(() =>
         : '';
       // Pi activity groups have no tool of their own; their members carry the
       // command group identity, so toolVersion already tracks their progress.
-      return `${block.key}:${block.kind}:${block.text.length}:${block.attachments.length}:${toolVersion}:${block.done ? 1 : 0}`;
+      const interactionVersion =
+        block.interactionResponse?.id ?? (block.interactionEnded ? 'ended' : '');
+      return `${block.key}:${block.kind}:${block.text.length}:${block.attachments.length}:${toolVersion}:${block.done ? 1 : 0}:${interactionVersion}`;
     })
     .join('|')
 );
@@ -13215,7 +13243,7 @@ function handleActivityDisplayClick(block: WebSessionBlock) {
 function shouldHideTimelineMeta(item: WebSessionBlock) {
   if (
     isReasoningDisclosureBlock(item) ||
-    (isApprovalHistoryBlock(item) && !timelineSubAgent(item))
+    (getWebSessionInteractionKind(item) && !timelineSubAgent(item))
   ) {
     return true;
   }
@@ -13515,14 +13543,16 @@ function timelineRoleLabel(item: WebSessionBlock) {
   return t('common.info');
 }
 
-function isApprovalHistoryBlock(item: WebSessionBlock) {
+function isLegacyPlanApproval(item: WebSessionBlock) {
   return (
-    item.kind === 'system' &&
-    (item.detail?.type === 'approval_request' || item.detail?.type === 'approval_response')
+    getWebSessionInteractionKind(item) === 'approval' &&
+    item.detail?.approvalKind === 'plan_approval'
   );
 }
 
-function historyApprovalState(item: WebSessionBlock): 'request' | 'approve' | 'reject' | 'cancel' {
+function legacyPlanApprovalState(
+  item: WebSessionBlock
+): 'request' | 'approve' | 'reject' | 'cancel' {
   if (item.detail?.type === 'approval_request') {
     return 'request';
   }
@@ -13530,126 +13560,210 @@ function historyApprovalState(item: WebSessionBlock): 'request' | 'approve' | 'r
   return action === 'reject' || action === 'cancel' ? action : 'approve';
 }
 
-function historyApprovalTime(item: WebSessionBlock) {
-  const requestedAt = item.approvalRequest?.timestamp;
-  const resolvedTime = formatTime(item.timestamp);
-  return requestedAt && requestedAt !== item.timestamp
-    ? `${formatTime(requestedAt)} → ${resolvedTime}`
-    : resolvedTime;
+function interactionAttemptKey(item?: WebSessionBlock) {
+  const sessionId = currentRealSession.value?.id;
+  return sessionId && item ? `${sessionId}:${item.key}` : '';
 }
 
-function historyApprovalTimeTitle(item: WebSessionBlock) {
-  const requestedAt = item.approvalRequest?.timestamp;
-  const resolvedTime = formatDateTime(item.timestamp);
-  return requestedAt && requestedAt !== item.timestamp
-    ? `${formatDateTime(requestedAt)} → ${resolvedTime}`
-    : resolvedTime;
+function interactionState(item: WebSessionBlock) {
+  if (item.interactionEnded) return 'ended';
+  if (item.detail?.type === 'approval_response') {
+    const action = item.detail.action || item.payload?.act;
+    if (action === 'reject') return 'rejected';
+    if (action === 'cancel') return 'cancelled';
+    return action === 'approve' || action === 'approve_yolo' ? 'approved' : 'ended';
+  }
+  if (item.detail?.type === 'user_input_response') {
+    const action = item.detail.action || item.payload?.act;
+    if (action === 'cancel') return 'cancelled';
+    if (action === 'reject' || item.payload?.err || !item.detail.answers?.length) return 'ended';
+    return 'answered';
+  }
+  const key = interactionAttemptKey(item);
+  const phase = interactionAttempts.value[key]?.phase;
+  if (
+    phase === 'submitting' ||
+    phase === 'refreshing' ||
+    (key && stoppingInteraction.value === key)
+  )
+    return 'submitting';
+  if (phase === 'unconfirmed') return 'unconfirmed';
+  if (isWebSessionPendingInteraction(item, 'approval', timelinePendingApproval.value)) {
+    return timelinePendingApproval.value?.stale || !timelinePendingApproval.value?.actionable
+      ? 'unavailable'
+      : 'waiting';
+  }
+  if (isWebSessionPendingInteraction(item, 'user_input', timelinePendingUserInput.value)) {
+    return timelinePendingUserInput.value?.stale ? 'unavailable' : 'waiting';
+  }
+  return 'record';
 }
 
-function historyInteractionTitle(item: WebSessionBlock) {
-  switch (item.detail?.type) {
-    case 'approval_request':
-      return t('webSession.approvalTitle');
-    case 'approval_response':
-      return item.detail.action === 'cancel'
-        ? t('webSession.historyApprovalCanceled')
-        : item.detail.action === 'reject'
-          ? t('webSession.historyApprovalRejected')
-          : t('webSession.historyApprovalApproved');
-    case 'user_input_request':
-      return t('webSession.userInputTitle');
-    case 'user_input_response':
-      return t('webSession.historyUserInputSubmitted');
-    default:
-      return t('common.info');
-  }
-}
-
-function historyInteractionPrompt(item: WebSessionBlock) {
-  if (item.detail?.type === 'user_input_request' && item.detail.questions?.length) {
-    return '';
-  }
-  if (item.detail?.type === 'user_input_response' && item.detail.answers?.length) {
-    return '';
-  }
-  return item.detail?.prompt?.trim() || item.text?.trim() || '';
-}
-
-function historyInteractionCommand(item: WebSessionBlock) {
-  if (item.detail?.type !== 'approval_request' && item.detail?.type !== 'approval_response') {
-    return '';
-  }
-  const direct = item.detail.command?.trim() || '';
-  if (direct) {
-    return direct;
-  }
-  const payload = asRecord(item.payload);
-  const payloadCommand = typeof payload?.command === 'string' ? payload.command.trim() : '';
-  if (payloadCommand) {
-    return payloadCommand;
-  }
-  if (item.detail.type !== 'approval_response') {
-    return '';
-  }
-  const prompt = item.detail.prompt?.trim() || '';
-  if (!prompt) {
-    return '';
-  }
-  for (let index = blocks.value.length - 1; index >= 0; index -= 1) {
-    const candidate = blocks.value[index];
-    if (
-      candidate.timestamp > item.timestamp ||
-      candidate.detail?.type !== 'approval_request' ||
-      candidate.detail.prompt?.trim() !== prompt
-    ) {
-      continue;
-    }
-    return candidate.detail.command?.trim() || '';
-  }
-  return '';
-}
-
-function historyInteractionBadgeClass(item: WebSessionBlock) {
-  switch (item.detail?.type) {
-    case 'approval_request':
-      return 'state-approval-request';
-    case 'approval_response':
-      return item.detail.action === 'reject' ? 'state-approval-reject' : 'state-approval-approve';
-    case 'user_input_request':
-      return 'state-user-input-request';
-    case 'user_input_response':
-      return 'state-user-input-response';
-    default:
-      return '';
-  }
-}
-
-function historyInteractionCardClass(item: WebSessionBlock) {
-  switch (item.detail?.type) {
-    case 'approval_request':
-      return 'type-approval-request';
-    case 'approval_response':
-      return item.detail.action === 'reject' ? 'type-approval-reject' : 'type-approval-approve';
-    case 'user_input_request':
-      return 'type-user-input-request';
-    case 'user_input_response':
-      return 'type-user-input-response';
-    default:
-      return '';
-  }
-}
-
-function historyQuestionTitle(question: WebSessionUserInputQuestion) {
-  return (
-    question.header?.trim() || question.question?.trim() || t('webSession.historyQuestionLabel')
+function interactionTitle(item: WebSessionBlock) {
+  return t(
+    getWebSessionInteractionKind(item) === 'approval'
+      ? 'webSession.interactionApproval'
+      : 'webSession.interactionInput'
   );
 }
 
-function formatHistoryAnswerValues(answer: WebSessionHistoryAnswerEntry) {
-  if (answer.masked) {
-    return answer.values.map(() => t('webSession.historyMaskedAnswer'));
+function interactionStatus(item: WebSessionBlock) {
+  switch (interactionState(item)) {
+    case 'approved':
+      return t('webSession.historyApprovalApproved');
+    case 'rejected':
+      return t('webSession.historyApprovalRejected');
+    case 'cancelled':
+      return t('webSession.historyApprovalCanceled');
+    case 'ended':
+      return t('webSession.interactionEnded');
+    case 'answered':
+      return t('webSession.historyUserInputSubmitted');
+    case 'submitting':
+      return t('webSession.asyncInputSubmitting');
+    case 'unconfirmed':
+      return t('webSession.interactionUnconfirmed');
+    case 'unavailable':
+      return t('webSession.interactionUnavailable');
+    case 'waiting':
+      return t('webSession.interactionWaiting');
+    default:
+      return isLegacyPlanApproval(item)
+        ? t('webSession.approvalTitle')
+        : t('webSession.interactionRecord');
   }
-  return answer.values;
+}
+
+function interactionTime(item: WebSessionBlock, full: boolean) {
+  const format = full ? formatDateTime : formatTime;
+  const resolvedAt = item.interactionResponse?.timestamp;
+  if (resolvedAt && item.timestamp && resolvedAt !== item.timestamp) {
+    return `${format(item.timestamp)} → ${format(resolvedAt)}`;
+  }
+  return item.timestamp > 0 ? format(item.timestamp) : '';
+}
+
+function interactionPrompt(item: WebSessionBlock) {
+  if (isWebSessionPendingInteraction(item, 'approval', timelinePendingApproval.value)) {
+    return pendingApprovalPrompt.value || t('webSession.approvalPromptFallback');
+  }
+  return (
+    item.detail?.prompt?.trim() || (item.detail?.type.endsWith('_request') ? item.text.trim() : '')
+  );
+}
+
+function interactionCommand(item: WebSessionBlock) {
+  if (isWebSessionPendingInteraction(item, 'approval', timelinePendingApproval.value)) {
+    return pendingApprovalCommand.value;
+  }
+  return (
+    item.detail?.command?.trim() ||
+    (typeof item.payload?.command === 'string' ? item.payload.command.trim() : '')
+  );
+}
+
+function interactionNote(item: WebSessionBlock) {
+  if (
+    isWebSessionPendingInteraction(item, 'approval', timelinePendingApproval.value) &&
+    (timelinePendingApproval.value?.stale || !timelinePendingApproval.value?.actionable)
+  ) {
+    return (
+      timelinePendingApproval.value?.recoveryMessage || t('webSession.approvalDetailsUnavailable')
+    );
+  }
+  return item.detail?.type === 'user_input_response' && typeof item.payload?.err === 'string'
+    ? item.payload.err
+    : '';
+}
+
+function interactionError(item: WebSessionBlock) {
+  if (
+    !item.interactionResponse &&
+    !item.interactionEnded &&
+    !item.detail?.type.endsWith('_response')
+  ) {
+    return interactionAttempts.value[interactionAttemptKey(item)]?.error;
+  }
+}
+
+function startInteractionAttempt(item?: WebSessionBlock) {
+  const key = interactionAttemptKey(item);
+  if (
+    !key ||
+    stoppingInteraction.value === key ||
+    (interactionAttempts.value[key] && interactionAttempts.value[key]?.phase !== 'error')
+  )
+    return '';
+  interactionAttempts.value[key] = { phase: 'submitting' };
+  return key;
+}
+
+function interactionNeedsRefresh(item: WebSessionBlock) {
+  if (item.interactionEnded || item.detail?.type.endsWith('_response')) return false;
+  const phase = interactionAttempts.value[interactionAttemptKey(item)]?.phase;
+  return phase === 'unconfirmed' || phase === 'refreshing';
+}
+
+async function refreshInteractionResult(item: WebSessionBlock) {
+  const session = currentRealSession.value;
+  const key = interactionAttemptKey(item);
+  const attempt = interactionAttempts.value[key];
+  if (!session || attempt?.phase !== 'unconfirmed') return;
+  interactionAttempts.value[key] = { ...attempt, phase: 'refreshing', error: undefined };
+  try {
+    await webSessionStore.loadSessionSnapshot(session.projectId, session.id, {
+      rememberActive: false,
+      conditional: false,
+    });
+    if (interactionAttempts.value[key]?.phase === 'refreshing') {
+      const active =
+        isWebSessionPendingInteraction(
+          item,
+          'approval',
+          webSessionStore.getPendingApproval(session.id)
+        ) ||
+        isWebSessionPendingInteraction(
+          item,
+          'user_input',
+          webSessionStore.getPendingUserInput(session.id)
+        );
+      if (active) delete interactionAttempts.value[key];
+      else interactionAttempts.value[key] = { ...attempt, phase: 'unconfirmed' };
+    }
+  } catch (error) {
+    if (interactionAttempts.value[key]?.phase === 'refreshing') {
+      interactionAttempts.value[key] = {
+        ...attempt,
+        phase: 'unconfirmed',
+        error: formatSessionInteractionError(error),
+      };
+    }
+  }
+}
+
+async function handleStopInteraction(item: WebSessionBlock) {
+  const session = currentRealSession.value;
+  const key = interactionAttemptKey(item);
+  if (!session || !key || stoppingInteraction.value === key) return;
+  stoppingInteraction.value = key;
+  try {
+    await webSessionStore.abortSession(session.id);
+    if (
+      visibleBlocks.value.some(
+        block => block.key === item.key && !block.interactionEnded && !block.interactionResponse
+      ) &&
+      currentRealSession.value?.id === session.id
+    ) {
+      interactionAttempts.value[key] = { phase: 'unconfirmed' };
+    }
+  } catch (error) {
+    interactionAttempts.value[key] = {
+      phase: 'error',
+      error: formatSessionInteractionError(error),
+    };
+  } finally {
+    if (stoppingInteraction.value === key) stoppingInteraction.value = '';
+  }
 }
 
 async function initializeProjectSessions(projectId: string) {
@@ -16501,20 +16615,27 @@ async function handleUserInputSubmit() {
     return;
   }
   const draftStorageKey = activeUserInputDraftStorageKey || pendingUserInputDraftStorageKey.value;
+  const item = visibleBlocks.value.find(block =>
+    isWebSessionPendingInteraction(block, 'user_input', request)
+  );
+  const attemptKey = startInteractionAttempt(item);
+  if (!attemptKey) return;
+  interactionAttempts.value[attemptKey] = { phase: 'submitting', draftKey: draftStorageKey };
   beginUserInputSubmit(submitOwnerId);
-  let answered = false;
   try {
     await webSessionStore.answerUserInput(sessionId, request.itemId, answers);
-    answered = true;
-    clearUserInputDraftStorage(draftStorageKey);
-    userInputSelections.value = {};
-    userInputDrafts.value = {};
-  } catch (error) {
-    message.error(formatSessionInteractionError(error));
-  } finally {
-    if (!answered || currentUserInputSubmitOwnerId.value !== submitOwnerId) {
-      endUserInputSubmit(submitOwnerId);
+    if (interactionAttempts.value[attemptKey]?.phase === 'submitting') {
+      interactionAttempts.value[attemptKey] = { phase: 'unconfirmed', draftKey: draftStorageKey };
     }
+  } catch (error) {
+    if (interactionAttempts.value[attemptKey]?.phase === 'submitting') {
+      interactionAttempts.value[attemptKey] = {
+        phase: 'error',
+        error: formatSessionInteractionError(error),
+      };
+    }
+  } finally {
+    endUserInputSubmit(submitOwnerId);
   }
 }
 
@@ -16528,11 +16649,20 @@ async function handleApproval(action: 'approve' | 'reject' | 'approve_yolo') {
     message.info(approval.recoveryMessage || t('webSession.recoveredActionExpired'));
     return;
   }
-  if (action === 'approve_yolo' && session.agent !== 'devin' && session.agent !== 'claude') {
+  if (action === 'approve_yolo' && !canApproveWithYolo.value) {
     return;
   }
   const { itemId, requestedAt } = approval;
-  approvalSubmitting.value = true;
+  const ownerId = `${session.id}:${itemId}:${requestedAt}`;
+  const legacyPlan = approval.kind === 'plan_approval';
+  const item = legacyPlan
+    ? undefined
+    : visibleBlocks.value.find(block =>
+        isWebSessionPendingInteraction(block, 'approval', approval)
+      );
+  const attemptKey = legacyPlan ? '' : startInteractionAttempt(item);
+  if (!legacyPlan && !attemptKey) return;
+  approvalSubmitOwners.value.add(ownerId);
   try {
     if (action === 'approve_yolo') {
       await webSessionStore.updatePermissionLevel(session.id, 'yolo');
@@ -16549,15 +16679,19 @@ async function handleApproval(action: 'approve' | 'reject' | 'approve_yolo') {
         return;
       }
     }
-    if (action !== 'reject') {
-      await webSessionStore.approveSession(session.id);
-      return;
-    }
-    await webSessionStore.rejectSession(session.id);
+    if (action !== 'reject') await webSessionStore.approveSession(session.id);
+    else await webSessionStore.rejectSession(session.id);
   } catch (error) {
-    message.error(formatSessionInteractionError(error));
+    const errorText = formatSessionInteractionError(error);
+    if (legacyPlan) message.error(errorText);
+    else if (interactionAttempts.value[attemptKey]?.phase === 'submitting') {
+      interactionAttempts.value[attemptKey] = { phase: 'error', error: errorText };
+    }
   } finally {
-    approvalSubmitting.value = false;
+    approvalSubmitOwners.value.delete(ownerId);
+    if (attemptKey && interactionAttempts.value[attemptKey]?.phase === 'submitting') {
+      interactionAttempts.value[attemptKey] = { phase: 'unconfirmed' };
+    }
   }
 }
 
@@ -17025,11 +17159,13 @@ function readTimelineScrollMetrics(container: HTMLDivElement): WebSessionTimelin
   };
 }
 
-function readPendingUserInputTimelineAnchor(container: HTMLDivElement) {
-  const element = pendingUserInputCardRef.value;
+function readPendingInteractionTimelineAnchor(
+  container: HTMLDivElement,
+  requestKey = pendingTimelineInteraction.value?.key
+) {
+  const element = requestKey ? timelineBlockElements.get(requestKey) : undefined;
   const sessionId = currentRealSession.value?.id ?? '';
-  const requestKey = pendingUserInputSyncKey.value;
-  if (!element?.isConnected || !sessionId || !requestKey || inlinePlanChoice.value) {
+  if (!element?.isConnected || !sessionId || !requestKey) {
     return null;
   }
   const containerRect = container.getBoundingClientRect();
@@ -17045,20 +17181,22 @@ function readPendingUserInputTimelineAnchor(container: HTMLDivElement) {
   };
 }
 
-function refreshPendingUserInputTimelineAnchor(container = timelineScrollRef.value) {
-  pendingUserInputTimelineAnchor = container ? readPendingUserInputTimelineAnchor(container) : null;
-  return pendingUserInputTimelineAnchor;
+function refreshPendingInteractionTimelineAnchor(container = timelineScrollRef.value) {
+  pendingInteractionTimelineAnchor = container
+    ? readPendingInteractionTimelineAnchor(container)
+    : null;
+  return pendingInteractionTimelineAnchor;
 }
 
-function restorePendingUserInputTimelineAnchor(
+function restorePendingInteractionTimelineAnchor(
   container: HTMLDivElement,
-  anchor = pendingUserInputTimelineAnchor
+  anchor = pendingInteractionTimelineAnchor,
+  resolving = false
 ) {
-  const element = pendingUserInputCardRef.value;
+  const element = anchor ? timelineBlockElements.get(anchor.requestKey) : undefined;
   const sessionId = currentRealSession.value?.id ?? '';
-  const requestKey = pendingUserInputSyncKey.value;
   if (!anchor || !element?.isConnected) {
-    refreshPendingUserInputTimelineAnchor(container);
+    refreshPendingInteractionTimelineAnchor(container);
     return false;
   }
 
@@ -17066,7 +17204,10 @@ function restorePendingUserInputTimelineAnchor(
   const elementRect = element.getBoundingClientRect();
   const targetScrollTop = resolveWebSessionTimelineVisualAnchorScrollTop({
     autoFollowBottom: autoFollowBottom.value,
-    anchorMatches: anchor.sessionId === sessionId && anchor.requestKey === requestKey,
+    preserveOnResolution: resolving,
+    anchorMatches:
+      anchor.sessionId === sessionId &&
+      (resolving || anchor.requestKey === pendingTimelineInteraction.value?.key),
     anchorWasVisible: true,
     previousOffsetPx: anchor.offsetPx,
     currentOffsetPx: elementRect.top - containerRect.top,
@@ -17074,14 +17215,18 @@ function restorePendingUserInputTimelineAnchor(
     metrics: readTimelineScrollMetrics(container),
   });
   if (targetScrollTop == null) {
-    refreshPendingUserInputTimelineAnchor(container);
+    refreshPendingInteractionTimelineAnchor(container);
     return false;
   }
 
+  if (resolving) {
+    invalidateTimelineScrollSync();
+    autoFollowBottom.value = false;
+  }
   container.scrollTop = targetScrollTop;
   updateBottomState(container);
   resetMobileComposerScrollState(container);
-  refreshPendingUserInputTimelineAnchor(container);
+  refreshPendingInteractionTimelineAnchor(container);
   if (!pendingTimelinePositionRestore.value) {
     void scheduleTimelinePositionCapture();
   }
@@ -17220,7 +17365,7 @@ function handleTimelineScroll(event: Event) {
     invalidateTimelineScrollSync();
   }
   handleMobileTimelineScrollForComposer(container);
-  refreshPendingUserInputTimelineAnchor(container);
+  refreshPendingInteractionTimelineAnchor(container);
   refreshTimelineViewportNavigation();
   void scheduleTimelinePositionCapture();
   if (
@@ -18301,7 +18446,26 @@ watch(
 );
 
 watch(timelineContentVersion, async () => {
-  const pendingInputAnchor = refreshPendingUserInputTimelineAnchor();
+  const viewport = timelineScrollRef.value;
+  const previousKey = pendingInteractionTimelineAnchor?.requestKey;
+  const resolving = Boolean(
+    previousKey &&
+      visibleBlocks.value.some(
+        block => block.key === previousKey && (block.interactionResponse || block.interactionEnded)
+      )
+  );
+  const pendingInputAnchor =
+    resolving && viewport
+      ? readPendingInteractionTimelineAnchor(viewport, previousKey)
+      : refreshPendingInteractionTimelineAnchor();
+  for (const item of visibleBlocks.value) {
+    if (!item.interactionResponse && !item.interactionEnded) continue;
+    const key = interactionAttemptKey(item);
+    const attempt = interactionAttempts.value[key];
+    if (attempt?.draftKey && interactionState(item) === 'answered')
+      clearUserInputDraftStorage(attempt.draftKey);
+    if (attempt) delete interactionAttempts.value[key];
+  }
   await nextTick();
   refreshTimelineViewportNavigation();
   if (pendingTimelinePositionRestore.value) {
@@ -18309,7 +18473,7 @@ watch(timelineContentVersion, async () => {
     return;
   }
   if (restoreHistoryAnchor()) {
-    refreshPendingUserInputTimelineAnchor();
+    refreshPendingInteractionTimelineAnchor();
     markSessionViewed(currentRealSession.value?.id);
     ensureTimelineHistoryFilled();
     refreshTimelineViewportNavigation();
@@ -18319,9 +18483,19 @@ watch(timelineContentVersion, async () => {
   if (!container) {
     return;
   }
+  if (
+    resolving &&
+    pendingInputAnchor &&
+    restorePendingInteractionTimelineAnchor(container, pendingInputAnchor, true)
+  ) {
+    markSessionViewed(currentRealSession.value?.id);
+    ensureTimelineHistoryFilled();
+    refreshTimelineViewportNavigation();
+    return;
+  }
   if (autoFollowBottom.value) {
     scheduleScrollToBottom();
-  } else if (!restorePendingUserInputTimelineAnchor(container, pendingInputAnchor)) {
+  } else if (!restorePendingInteractionTimelineAnchor(container, pendingInputAnchor)) {
     updateBottomState(container);
   }
   markSessionViewed(currentRealSession.value?.id);
@@ -18330,11 +18504,10 @@ watch(timelineContentVersion, async () => {
 });
 
 watch(
-  () => (pendingUserInput.value && !inlinePlanChoice.value ? pendingUserInputSyncKey.value : ''),
+  () => pendingTimelineInteraction.value?.key,
   async () => {
-    pendingUserInputTimelineAnchor = null;
     await nextTick();
-    refreshPendingUserInputTimelineAnchor();
+    refreshPendingInteractionTimelineAnchor();
   },
   { immediate: true }
 );
@@ -18374,7 +18547,7 @@ watch(
     }
     showPiTreeDrawer.value = false;
     showQuickInputPopover.value = false;
-    pendingUserInputTimelineAnchor = null;
+    pendingInteractionTimelineAnchor = null;
     resetMobileComposerScrollState();
     if (isMobile.value) {
       isMobileComposerSettingsExpanded.value = false;
@@ -18411,7 +18584,7 @@ watch(
       webSessionStore.trimInactiveSessionEvents(currentRealSession.value?.id || '');
       mobileKeyboard.reset();
       setMobileComposerFocusState(false);
-      pendingUserInputTimelineAnchor = null;
+      pendingInteractionTimelineAnchor = null;
       return;
     }
     timelineHistoryAutoLoadBudget.reset();
@@ -18445,7 +18618,7 @@ useResizeObserver(timelineListRef, () => {
     return;
   }
   const container = timelineScrollRef.value;
-  if (!container || !restorePendingUserInputTimelineAnchor(container)) {
+  if (!container || !restorePendingInteractionTimelineAnchor(container)) {
     scheduleScrollToBottom();
   }
 });
@@ -18461,7 +18634,7 @@ useResizeObserver(timelineScrollRef, entries => {
   }
   if (autoFollowBottom.value) {
     scheduleScrollToBottom();
-  } else if (!restorePendingUserInputTimelineAnchor(container)) {
+  } else if (!restorePendingInteractionTimelineAnchor(container)) {
     updateBottomState(container);
   }
 });
@@ -18540,7 +18713,7 @@ onBeforeUnmount(() => {
   streamingMarkdownController.clear();
   timelineUserMessageElements.clear();
   timelineBlockElements.clear();
-  pendingUserInputTimelineAnchor = null;
+  pendingInteractionTimelineAnchor = null;
   userMessageNavigationPending.value = null;
   if (liveStateClockTimer != null) {
     window.clearInterval(liveStateClockTimer);

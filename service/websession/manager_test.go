@@ -7445,9 +7445,12 @@ func TestRespondToApprovalCodexAppServer(t *testing.T) {
 	if !historyHasEvent(rawEvents, "approval_req") {
 		t.Fatalf("expected approval_req event, got %#v", rawEvents)
 	}
-	if !historyHasEvent(rawEvents, "approval_res") {
-		t.Fatalf("expected approval_res event, got %#v", rawEvents)
+	for _, event := range rawEvents {
+		if event.Type == "approval_res" && stringValue(event.Payload["iid"]) == request.ItemID {
+			return
+		}
 	}
+	t.Fatalf("expected approval_res event for %q, got %#v", request.ItemID, rawEvents)
 }
 
 func TestCodexPlanCompletionSetsWaitingApprovalStatus(t *testing.T) {

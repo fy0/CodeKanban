@@ -45,9 +45,9 @@ describe('webSessionConversationSearch', () => {
   });
 
   it('locates merged approvals from either the request or response search result', () => {
-    const block = makeBlock('response', 'system', 'Approval granted', 3, {
+    const block = makeBlock('request', 'system', 'Approval granted', 1, {
       sourceThreadId: 'thread',
-      approvalRequest: { id: 'request', key: 'request-key', timestamp: 1 },
+      interactionResponse: { id: 'response', key: 'response-key', timestamp: 3 },
     });
     expect(
       matchesWebSessionConversationSearchTarget(block, {

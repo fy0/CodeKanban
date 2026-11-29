@@ -2,6 +2,11 @@ import { readFileSync } from 'node:fs';
 import { computed, ref } from 'vue';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import {
+  isWebSessionPendingInteraction,
+  prepareWebSessionInteractionRows,
+  withWebSessionPendingInteraction,
+} from '../webSessionInteractionTimeline';
 
 const panelSource = readFileSync(new URL('../WebSessionPanel.vue', import.meta.url), 'utf8');
 const setupSource = panelSource.split('<script setup lang="ts">')[1]!.split('</script>')[0]!;
@@ -10,10 +15,14 @@ const selectedNames = new Set([
   'liveState',
   'pendingApproval',
   'pendingUserInput',
-  'isPendingUserInputRequestBlock',
-  'isPendingApprovalRequestBlock',
+  'latestPlanBlock',
+  'latestPlanToolId',
+  'inlinePlanChoice',
+  'timelinePendingApproval',
+  'timelinePendingUserInput',
   'shouldRenderToolBlockInTimeline',
   'filteredTimelineBlocks',
+  'interactionFallbacks',
   'visibleBlocks',
 ]);
 const initializationSource = parsedSource.statements
@@ -38,9 +47,24 @@ const compiledSource = ts.transpileModule(initializationSource, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
 }).outputText;
 
+function timelineDependencies(rows: unknown[]) {
+  const blocks = ref(rows);
+  return {
+    blocks,
+    liveBlocks: blocks,
+    timelineBlocks: blocks,
+    getCurrentTimelineEdgeWindow: () => null,
+    isPlanTool: () => false,
+    isLegacyPlanApproval: () => false,
+    isWebSessionPendingInteraction,
+    prepareWebSessionInteractionRows,
+    withWebSessionPendingInteraction,
+  };
+}
+
 describe('WebSessionPanel initialization with cached tools', () => {
   it.each([false, true])(
-    'shows the pending question once and restores its history (source ID: %s)',
+    'keeps the pending question in the timeline once (source ID: %s)',
     hasSourceId => {
       const question = {
         id: 'row-1',
@@ -74,7 +98,7 @@ describe('WebSessionPanel initialization with cached tools', () => {
           getPendingApproval: () => null,
           getPendingUserInput: () => pending.value,
         },
-        timelineBlocks: ref([question, otherQuestion, asyncQuestion]),
+        ...timelineDependencies([question, otherQuestion, asyncQuestion]),
         showWebSessionReasoning: ref(true),
         isInteractiveDynamicTool: () => false,
         isReasoningBlock: () => false,
@@ -90,9 +114,14 @@ describe('WebSessionPanel initialization with cached tools', () => {
         compiledSource + '\nreturn visibleBlocks;'
       );
       const visible = initialize(...Object.values(dependencies));
-      expect(initialBlocks).toEqual([otherQuestion, asyncQuestion]);
+      const rows = prepareWebSessionInteractionRows([
+        question,
+        otherQuestion,
+        asyncQuestion,
+      ] as never);
+      expect(initialBlocks).toEqual(rows);
       pending.value = null;
-      expect(visible.value).toEqual([question, otherQuestion, asyncQuestion]);
+      expect(visible.value).toEqual(rows);
     }
   );
 
@@ -114,7 +143,7 @@ describe('WebSessionPanel initialization with cached tools', () => {
           getPendingApproval: () => null,
           getPendingUserInput: () => null,
         },
-        timelineBlocks: ref([cachedBlock]),
+        ...timelineDependencies([cachedBlock]),
         showWebSessionReasoning: ref(true),
         isInteractiveDynamicTool: () => false,
         isReasoningBlock: () => false,
@@ -141,9 +170,10 @@ describe('WebSessionPanel initialization with cached tools', () => {
         key: 'approval-1',
         kind: 'system',
         sourceItemId: 'approval-1',
+        timestamp: 1,
         detail: { type: 'approval_request' },
       };
-      const pending = ref(pendingItemId ? { itemId: pendingItemId } : null);
+      const pending = ref(pendingItemId ? { itemId: pendingItemId, requestedAt: 1 } : null);
       const currentRealSession = ref<{ id: string } | null>({ id: 'session-1' });
       let initialBlocks: unknown;
       const dependencies = {
@@ -155,7 +185,7 @@ describe('WebSessionPanel initialization with cached tools', () => {
           getPendingApproval: () => pending.value,
           getPendingUserInput: () => null,
         },
-        timelineBlocks: ref([message, approval]),
+        ...timelineDependencies([message, approval]),
         showWebSessionReasoning: ref(true),
         isInteractiveDynamicTool: () => false,
         isReasoningBlock: () => false,
@@ -171,16 +201,16 @@ describe('WebSessionPanel initialization with cached tools', () => {
         compiledSource + '\nreturn visibleBlocks;'
       );
       const visible = initialize(...Object.values(dependencies));
+      const rows = prepareWebSessionInteractionRows([message, approval] as never);
       expect(initialBlocks).toEqual(
-        pendingItemId === 'approval-1' ? [message] : [message, approval]
+        pendingItemId === 'approval-other'
+          ? [...rows, expect.objectContaining({ sourceItemId: 'approval-other' })]
+          : rows
       );
-      pending.value = { itemId: 'approval-1' };
-      expect(visible.value).toEqual([message]);
-      pending.value = null;
-      expect(visible.value).toEqual([message, approval]);
-      pending.value = { itemId: 'approval-1' };
+      pending.value = { itemId: 'approval-1', requestedAt: 1 };
+      expect(visible.value.slice(0, 2)).toEqual(rows);
       currentRealSession.value = null;
-      expect(visible.value).toEqual([message, approval]);
+      expect(visible.value).toEqual(rows);
     }
   );
 });

@@ -202,18 +202,18 @@ describe('conversation search occurrence navigation', () => {
     });
     const { search, scroll } = harness([
       {
-        ...block('response', 'Approval granted', 2),
+        ...block('request', 'Approval granted', 1),
         kind: 'system',
         detail: { type: 'approval_response', prompt: 'Approve plan', action: 'approve' },
-        approvalRequest: { id: 'request', key: 'request', timestamp: 1 },
+        interactionResponse: { id: 'response', key: 'response', timestamp: 2 },
       },
     ]);
     search.filters.value.system = true;
     await vi.advanceTimersByTimeAsync(3000);
     await flushPromises();
     expect(search.matches.value).toHaveLength(1);
-    expect(search.matches.value[0]!.id).toBe('response');
-    expect(scroll).toHaveBeenLastCalledWith('response', undefined);
+    expect(search.matches.value[0]!.id).toBe('request');
+    expect(scroll).toHaveBeenLastCalledWith('request', undefined);
   });
 
   it('keeps a remote metadata match on its compacted tool card', async () => {

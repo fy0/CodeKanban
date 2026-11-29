@@ -1,4 +1,5 @@
 .web-session-panel {
+  --web-session-interaction-control-radius: min(var(--ck-radius, 8px), 8px);
   --web-session-approval-bg: rgba(247, 144, 9, 0.25);
   --web-session-approval-border: rgba(247, 144, 9, 0.5);
   --web-session-plan-approval-bg: rgba(6, 182, 212, 0.14);
