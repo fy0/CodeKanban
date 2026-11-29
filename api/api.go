@@ -101,10 +101,18 @@ func Init(ctx context.Context, cfg *utils.AppConfig, assets embed.FS, info *AppI
 	}, theLogger)
 	terminalManager.StartBackground(ctx)
 
+	clientVersion := ""
+	if info != nil {
+		clientVersion = info.Version
+	}
 	webSessionManager, err := websession.NewManager(websession.Config{
 		DataDir:             utils.GetDataDir(),
 		AttachmentSizeLimit: cfg.AttachmentSizeLimit * 1024,
 		PromptCacheRenewal:  cfg.Developer.WebSessionPromptCacheRenewal,
+		ClientVersion:       clientVersion,
+		AgyAuthConfig: func() (string, string) {
+			return cfg.Developer.WebSessionAgyAuthMode, cfg.Developer.WebSessionAgyApiKey
+		},
 		DefaultAgentModel: func(agent websession.Agent) string {
 			switch agent {
 			case websession.AgentClaude:
@@ -113,6 +121,8 @@ func Init(ctx context.Context, cfg *utils.AppConfig, assets embed.FS, info *AppI
 				return cfg.Developer.WebSessionPiDefaultModel
 			case websession.AgentDevin:
 				return cfg.Developer.WebSessionDevinDefaultModel
+			case websession.AgentAgy:
+				return cfg.Developer.WebSessionAgyDefaultModel
 			default:
 				return cfg.Developer.WebSessionCodexDefaultModel
 			}
@@ -138,6 +148,8 @@ func Init(ctx context.Context, cfg *utils.AppConfig, assets embed.FS, info *AppI
 				return websession.ReasoningEffort(cfg.Developer.WebSessionPiDefaultReasoningEffort)
 			case websession.AgentDevin:
 				return websession.ReasoningEffort(cfg.Developer.WebSessionDevinDefaultReasoningEffort)
+			case websession.AgentAgy:
+				return websession.ReasoningEffort(cfg.Developer.WebSessionAgyDefaultReasoningEffort)
 			default:
 				return websession.ReasoningEffort(cfg.Developer.WebSessionCodexDefaultReasoningEffort)
 			}
@@ -145,6 +157,9 @@ func Init(ctx context.Context, cfg *utils.AppConfig, assets embed.FS, info *AppI
 		DefaultAgentPermissionLevel: func(agent websession.Agent) string {
 			if agent == websession.AgentDevin {
 				return cfg.Developer.WebSessionDevinDefaultPermissionLevel
+			}
+			if agent == websession.AgentAgy {
+				return cfg.Developer.WebSessionAgyDefaultPermissionLevel
 			}
 			return cfg.Developer.WebSessionCodexDefaultPermissionLevel
 		},

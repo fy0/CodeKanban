@@ -357,6 +357,23 @@ func (m *Manager) observeClaudeTokenSpeed(session tables.WebSessionTable, run *a
 	}, kind == "assistant" || stringValue(decodeRawObject(raw["event"])["type"]) == "message_stop")
 }
 
+func (m *Manager) observeAgyTokenSpeed(session tables.WebSessionTable, run *activeRun, kind string, data map[string]any) {
+	m.updateTokenSpeed(session.ID, run.runID, func(state *tokenSpeedState, now time.Time) {
+		switch kind {
+		case "agent_message_chunk", "agent_thought_chunk":
+			state.delta("", kind, devinChunkText(data), now)
+		case "tool_call":
+			state.finish("", nil, now, true)
+		case "prompt_end":
+			var output *int64
+			if data["outputTokens"] != nil && state.serial == 1 {
+				output = ptr(int64(numberValue(data["outputTokens"])))
+			}
+			state.finish("", output, now, false)
+		}
+	}, kind == "tool_call" || kind == "prompt_end")
+}
+
 func (m *Manager) observeDevinTokenSpeed(session tables.WebSessionTable, run *activeRun, proj *devinRunProjection, update map[string]any, contextID string) {
 	if run == nil || proj.captureHistory {
 		return

@@ -261,3 +261,9 @@ permission requests because the browser approval bridge is not implemented yet.
 
 This is the only shipped CodeKanban Codex skill.
 After installing this skill, restart Codex so it can discover the new skill directory.
+
+## Antigravity ACP
+
+Use `codekanban-cli web-session create --project-name <PROJECT_NAME> --agent agy`
+to create an Antigravity ACP session. Install `agy` on the CodeKanban server and
+choose Google account sign-in or Gemini API Key in the Antigravity session settings.

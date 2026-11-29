@@ -1216,6 +1216,10 @@ export default {
     composerHintDevinMissing:
       'Devin CLI was not detected. Install and authenticate Devin before sending web session messages.',
     devinNotInstalledAgentLabel: 'Devin (not installed)',
+    agyNotInstalledAgentLabel: 'Antigravity (not installed)',
+    composerHintAgyMissing: 'Install Antigravity (agy) on the CodeKanban server to start a session.',
+    composerHintAgyAuthRequired:
+      'Sign in to Antigravity on the CodeKanban server or set a Gemini API Key in Settings → Sessions → Antigravity.',
     composerHintPiChecking: 'Checking the Pi command and RPC capabilities...',
     composerHintPiUnavailable: 'Pi web sessions are not available in this version yet.',
     piUnavailableAgentLabel: 'Pi (coming soon)',
@@ -1455,6 +1459,7 @@ export default {
     sessionClaudeSettings: 'Claude Code',
     sessionPiSettings: 'Pi',
     sessionDevinSettings: 'Devin',
+    sessionAgySettings: 'Antigravity',
     sessionDisplaySettings: 'Session Display',
     sessionDefaultsSettings: 'Session Defaults and Retry Policy',
     sessionQuickInputSettings: 'Session Quick Input',
@@ -1777,6 +1782,18 @@ export default {
       'Used for newly created Devin sessions. Available efforts follow the selected model capabilities.',
     webSessionAgentDefaultPermissionLevel: 'Default Permission Level',
     webSessionDevinDefaultPermissionLevelTip: 'Used for newly created Devin sessions.',
+    webSessionAgyAuthMode: 'Authentication Mode',
+    webSessionAgyAuthAccount: 'Google account',
+    webSessionAgyAuthApiKey: 'Gemini API Key',
+    webSessionAgyAuthModeTip: 'Google account mode uses the agy login on the CodeKanban server.',
+    webSessionAgyApiKey: 'Gemini API Key',
+    webSessionAgyApiKeyTip:
+      'Leave blank to use GEMINI_API_KEY on the server. The key is not included in settings backup exports.',
+    webSessionAgyDefaultModelTip:
+      'Used for new Antigravity sessions. Choose a listed model or enter a custom model ID.',
+    webSessionAgyDefaultReasoningEffortTip:
+      'Used for new Antigravity sessions. Available efforts depend on the selected model.',
+    webSessionAgyDefaultPermissionLevelTip: 'Used for newly created Antigravity sessions.',
     webSessionActiveCallTimeout: 'Timed-out active call recovery',
     webSessionActiveCallTimeoutTip:
       'Backend-only Codex safeguard. When a monitored active call keeps running past the threshold, CodeKanban interrupts the run and sends a follow-up prompt automatically.',

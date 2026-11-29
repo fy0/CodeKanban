@@ -20,6 +20,8 @@ import {
   rememberCustomModel,
   rememberPiFrequentModel,
   removeCustomModel,
+  resolveAgyModelOptions,
+  resolveAgyReasoningEfforts,
   resolveCCRModelOptions,
   resolveCodexModelMenuOptions,
   resolveCodexModelOption,
@@ -1027,6 +1029,54 @@ describe('webSessionModelOptions', () => {
       'ultra',
     ]);
     expect(resolveCodexReasoningEfforts('')).toBeNull();
+  });
+});
+
+describe('AGY model options', () => {
+  const models = [
+    {
+      model: 'gemini-4-neon',
+      displayName: 'Gemini 4 Neon',
+      description: 'Adjustable reasoning',
+      maxContextTokens: 1048576,
+      effortAdjustable: true,
+      supportedReasoningEfforts: ['low' as const, 'high' as const],
+    },
+    { model: 'gemini-fixed', displayName: '', effortAdjustable: false },
+  ];
+
+  it('maps catalog labels and model detail', () => {
+    expect(resolveAgyModelOptions(models)).toMatchObject([
+      {
+        label: 'Gemini 4 Neon',
+        value: 'gemini-4-neon',
+        menuLabel: 'Gemini 4 Neon',
+        modelDescription: 'Adjustable reasoning',
+        detail: {
+          title: 'Gemini 4 Neon',
+          description: 'Adjustable reasoning',
+          contextTokens: 1048576,
+          efforts: ['low', 'high'],
+        },
+      },
+      { label: 'gemini-fixed', value: 'gemini-fixed', menuLabel: 'gemini-fixed' },
+    ]);
+  });
+
+  it.each([
+    { model: 'gemini-fixed', expected: ['default'] },
+    { model: 'gemini-4-neon', expected: ['default', 'low', 'high'] },
+    { model: 'unknown', expected: ['default', 'low', 'medium', 'high', 'xhigh', 'max'] },
+  ])('resolves reasoning efforts for $model', ({ model, expected }) => {
+    expect(resolveAgyReasoningEfforts(models, model)).toEqual(expected);
+  });
+
+  it('uses runtime model defaults and honors configured AGY settings', () => {
+    expect(defaultModelForAgent('agy')).toBe('');
+    expect(defaultModelForAgent('agy', '  gemini-4-neon  ')).toBe('gemini-4-neon');
+    expect(defaultPermissionLevelForAgent('agy')).toBe('elevated');
+    expect(defaultPermissionLevelForAgent('agy', 'standard')).toBe('default');
+    expect(defaultPermissionLevelForAgent('agy', 'yolo')).toBe('yolo');
   });
 });
 

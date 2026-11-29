@@ -1061,6 +1061,87 @@
                       </n-space>
                     </n-form-item>
                   </template>
+                  <template v-if="sessionSubsection === 'agy'">
+                    <n-form-item
+                      :label="t('settings.webSessionAgyAuthMode')"
+                      data-search-key="webSessionAgyAuthMode"
+                    >
+                      <n-space vertical size="small">
+                        <n-select
+                          v-model:value="developerForm.webSessionAgyAuthMode"
+                          :options="webSessionAgyAuthModeOptions"
+                          :disabled="developerLoading"
+                          style="max-width: 320px"
+                        />
+                        <span class="form-tip">{{ t('settings.webSessionAgyAuthModeTip') }}</span>
+                      </n-space>
+                    </n-form-item>
+                    <n-form-item
+                      v-if="developerForm.webSessionAgyAuthMode === 'api_key'"
+                      :label="t('settings.webSessionAgyApiKey')"
+                      data-search-key="webSessionAgyApiKey"
+                    >
+                      <n-space vertical size="small">
+                        <n-input
+                          v-model:value="developerForm.webSessionAgyApiKey"
+                          type="password"
+                          show-password-on="click"
+                          clearable
+                          :disabled="developerLoading"
+                          style="max-width: 320px"
+                        />
+                        <span class="form-tip">{{ t('settings.webSessionAgyApiKeyTip') }}</span>
+                      </n-space>
+                    </n-form-item>
+                    <n-form-item
+                      :label="t('settings.webSessionAgentDefaultModel')"
+                      data-search-key="webSessionAgyDefaultModel"
+                    >
+                      <n-space vertical size="small">
+                        <n-select
+                          v-model:value="developerForm.webSessionAgyDefaultModel"
+                          :options="webSessionAgyDefaultModelOptions"
+                          :disabled="developerLoading"
+                          filterable
+                          tag
+                          style="max-width: 320px"
+                        />
+                        <span class="form-tip">{{ t('settings.webSessionAgyDefaultModelTip') }}</span>
+                      </n-space>
+                    </n-form-item>
+                    <n-form-item
+                      :label="t('settings.webSessionAgentDefaultReasoningEffort')"
+                      data-search-key="webSessionAgyDefaultReasoningEffort"
+                    >
+                      <n-space vertical size="small">
+                        <n-select
+                          v-model:value="developerForm.webSessionAgyDefaultReasoningEffort"
+                          :options="webSessionAgyDefaultReasoningEffortOptions"
+                          :disabled="developerLoading"
+                          style="max-width: 320px"
+                        />
+                        <span class="form-tip">{{
+                          t('settings.webSessionAgyDefaultReasoningEffortTip')
+                        }}</span>
+                      </n-space>
+                    </n-form-item>
+                    <n-form-item
+                      :label="t('settings.webSessionAgentDefaultPermissionLevel')"
+                      data-search-key="webSessionAgyDefaultPermissionLevel"
+                    >
+                      <n-space vertical size="small">
+                        <n-select
+                          v-model:value="developerForm.webSessionAgyDefaultPermissionLevel"
+                          :options="webSessionCodexDefaultPermissionLevelOptions"
+                          :disabled="developerLoading"
+                          style="max-width: 320px"
+                        />
+                        <span class="form-tip">{{
+                          t('settings.webSessionAgyDefaultPermissionLevelTip')
+                        }}</span>
+                      </n-space>
+                    </n-form-item>
+                  </template>
                 </n-form>
               </n-card>
 
@@ -2230,6 +2311,7 @@ import type {
   DeveloperConfig,
   AvailableShellsResponse,
   WebSessionAgentDefaultReasoningEffort,
+  WebSessionAgyModelInfo,
   WebSessionCodexDefaultReasoningEffort,
   WebSessionCodexModelInfo,
   WebSessionDevinModelInfo,
@@ -2242,6 +2324,8 @@ import {
   CLAUDE_MODEL_OPTIONS,
   DEVIN_MODEL_OPTIONS,
   defaultModelForAgent,
+  resolveAgyModelOptions,
+  resolveAgyReasoningEfforts,
   resolveCodexModelOptions,
   resolveCodexReasoningEfforts,
   resolveDevinModelForReasoning,
@@ -2300,7 +2384,7 @@ const SETTINGS_SECTION_IDS = [
   'backup',
 ] as const;
 type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];
-type SessionSubsection = 'general' | 'codex' | 'claude' | 'pi' | 'devin';
+type SessionSubsection = 'general' | 'codex' | 'claude' | 'pi' | 'devin' | 'agy';
 type SessionAgentSubsection = Exclude<SessionSubsection, 'general'>;
 
 function sanitizeSettingsSectionId(value: string | null | undefined): SettingsSectionId {
@@ -2912,6 +2996,7 @@ const developerOriginal = ref<DeveloperConfig | null>(null);
 const codexModelCatalog = ref<WebSessionCodexModelInfo[]>([]);
 const piModelCatalog = ref<WebSessionPiModelInfo[]>([]);
 const devinModelCatalog = ref<WebSessionDevinModelInfo[]>([]);
+const agyModelCatalog = ref<WebSessionAgyModelInfo[]>([]);
 let sessionModelCatalogRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let sessionModelCatalogRetryDelayMs = 500;
 let sessionModelCatalogDisposed = false;
@@ -2922,6 +3007,7 @@ const sessionSubsectionOptions = computed(() => [
   { value: 'claude' as SessionSubsection, label: t('settings.sessionClaudeSettings') },
   { value: 'pi' as SessionSubsection, label: t('settings.sessionPiSettings') },
   { value: 'devin' as SessionSubsection, label: t('settings.sessionDevinSettings') },
+  { value: 'agy' as SessionSubsection, label: t('settings.sessionAgySettings') },
 ]);
 
 function sessionAgentLabel(agent: SessionAgentSubsection) {
@@ -2932,6 +3018,8 @@ function sessionAgentLabel(agent: SessionAgentSubsection) {
       return t('settings.sessionPiSettings');
     case 'devin':
       return t('settings.sessionDevinSettings');
+    case 'agy':
+      return t('settings.sessionAgySettings');
     default:
       return t('settings.sessionCodexSettings');
   }
@@ -3008,6 +3096,11 @@ function supportedAgentReasoningEfforts(
     return GENERIC_CODEX_REASONING_EFFORTS.filter(value => value !== 'default');
   }
   const effectiveModel = defaultModelForAgent(agent, configuredModel);
+  if (agent === 'agy') {
+    return resolveAgyReasoningEfforts(agyModelCatalog.value, effectiveModel).filter(
+      value => value !== 'default'
+    );
+  }
   if (agent === 'pi') {
     const known = piModelCatalog.value.some(
       model => `${model.provider}/${model.id}` === effectiveModel
@@ -3132,6 +3225,17 @@ const webSessionPiDefaultReasoningEffortOptions = computed(() =>
 const webSessionDevinDefaultReasoningEffortOptions = computed(() =>
   agentDefaultReasoningEffortOptions('devin', developerForm.webSessionDevinDefaultModel)
 );
+const webSessionAgyAuthModeOptions = computed(() => [
+  { label: t('settings.webSessionAgyAuthAccount'), value: 'account' },
+  { label: t('settings.webSessionAgyAuthApiKey'), value: 'api_key' },
+]);
+const webSessionAgyDefaultModelOptions = computed(() => [
+  defaultAgentModelOption(t('settings.webSessionAgentDefaultModelAuto')),
+  ...resolveAgyModelOptions(agyModelCatalog.value),
+]);
+const webSessionAgyDefaultReasoningEffortOptions = computed(() =>
+  agentDefaultReasoningEffortOptions('agy', developerForm.webSessionAgyDefaultModel)
+);
 
 function supportedDefaultReasoningEfforts(model: string): WebSessionCodexDefaultReasoningEffort[] {
   const effectiveModel = defaultModelForAgent('codex', model);
@@ -3196,6 +3300,13 @@ const developerSessionDirty = computed(() => {
       developerOriginal.value.webSessionDevinDefaultReasoningEffort ||
     developerForm.webSessionDevinDefaultPermissionLevel !==
       developerOriginal.value.webSessionDevinDefaultPermissionLevel ||
+    developerForm.webSessionAgyAuthMode !== developerOriginal.value.webSessionAgyAuthMode ||
+    developerForm.webSessionAgyApiKey !== developerOriginal.value.webSessionAgyApiKey ||
+    developerForm.webSessionAgyDefaultModel !== developerOriginal.value.webSessionAgyDefaultModel ||
+    developerForm.webSessionAgyDefaultReasoningEffort !==
+      developerOriginal.value.webSessionAgyDefaultReasoningEffort ||
+    developerForm.webSessionAgyDefaultPermissionLevel !==
+      developerOriginal.value.webSessionAgyDefaultPermissionLevel ||
     JSON.stringify(developerForm.webSessionAutoRetryDefaults) !==
       JSON.stringify(developerOriginal.value.webSessionAutoRetryDefaults) ||
     JSON.stringify(developerForm.webSessionActiveCallTimeout) !==
@@ -3243,9 +3354,13 @@ async function loadDeveloperConfig(force = true) {
 async function handleSaveDeveloperConfig() {
   try {
     const payload = sanitizeDeveloperConfig(developerForm);
+    const agyAuthChanged =
+      payload.webSessionAgyAuthMode !== developerOriginal.value?.webSessionAgyAuthMode ||
+      payload.webSessionAgyApiKey !== developerOriginal.value?.webSessionAgyApiKey;
     const saved = await developerConfigStore.update(payload);
     applyDeveloperConfig(developerForm, saved);
     developerOriginal.value = sanitizeDeveloperConfig(saved);
+    void loadSessionModelCatalogs(agyAuthChanged);
     message.success(t('common.saveSuccess'));
   } catch (error) {
     console.error('Failed to save developer config:', error);
@@ -3253,16 +3368,17 @@ async function handleSaveDeveloperConfig() {
   }
 }
 
-async function loadSessionModelCatalogs() {
+async function loadSessionModelCatalogs(force = false) {
   try {
-    const config = await webSessionApi.runtimeConfig();
+    const config = await webSessionApi.runtimeConfig({ force });
     if (sessionModelCatalogDisposed) {
       return;
     }
     codexModelCatalog.value = config.models ?? [];
     piModelCatalog.value = config.piModels ?? [];
     devinModelCatalog.value = config.devinModels ?? [];
-    if (config.capabilitiesRefreshing) {
+    agyModelCatalog.value = config.agyModels ?? [];
+    if (config.capabilitiesRefreshing && sessionModelCatalogRetryTimer === null) {
       sessionModelCatalogRetryTimer = setTimeout(() => {
         sessionModelCatalogRetryTimer = null;
         void loadSessionModelCatalogs();
@@ -3297,8 +3413,10 @@ watch(
     () => developerForm.webSessionClaudeDefaultModel,
     () => developerForm.webSessionPiDefaultModel,
     () => developerForm.webSessionDevinDefaultModel,
+    () => developerForm.webSessionAgyDefaultModel,
     () => piModelCatalog.value,
     () => devinModelCatalog.value,
+    () => agyModelCatalog.value,
   ],
   () => {
     const agents: Array<{
@@ -3306,11 +3424,13 @@ watch(
       modelKey:
         | 'webSessionClaudeDefaultModel'
         | 'webSessionPiDefaultModel'
-        | 'webSessionDevinDefaultModel';
+        | 'webSessionDevinDefaultModel'
+        | 'webSessionAgyDefaultModel';
       effortKey:
         | 'webSessionClaudeDefaultReasoningEffort'
         | 'webSessionPiDefaultReasoningEffort'
-        | 'webSessionDevinDefaultReasoningEffort';
+        | 'webSessionDevinDefaultReasoningEffort'
+        | 'webSessionAgyDefaultReasoningEffort';
     }> = [
       {
         agent: 'claude',
@@ -3326,6 +3446,11 @@ watch(
         agent: 'devin',
         modelKey: 'webSessionDevinDefaultModel',
         effortKey: 'webSessionDevinDefaultReasoningEffort',
+      },
+      {
+        agent: 'agy',
+        modelKey: 'webSessionAgyDefaultModel',
+        effortKey: 'webSessionAgyDefaultReasoningEffort',
       },
     ];
     for (const { agent, modelKey, effortKey } of agents) {

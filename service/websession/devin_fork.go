@@ -230,7 +230,7 @@ func (m *Manager) runDevinNativeFork(
 	return strings.TrimSpace(forked.ForkedSessionID), nil
 }
 
-func (m *Manager) listDevinRevertSteps(ctx context.Context, client *devinACPClient, nativeSessionID string) ([]devinRevertStep, error) {
+func (m *Manager) listDevinRevertSteps(ctx context.Context, client *acpClient, nativeSessionID string) ([]devinRevertStep, error) {
 	result, err := client.request(ctx, devinRevertListStepsMethod, map[string]any{
 		"sessionId": nativeSessionID,
 	})
@@ -251,7 +251,7 @@ func (m *Manager) listDevinRevertSteps(ctx context.Context, client *devinACPClie
 // falls back while its replayed updates are drained and dropped.
 func (m *Manager) attachDevinACPSession(
 	ctx context.Context,
-	client *devinACPClient,
+	client *acpClient,
 	session tables.WebSessionTable,
 	nativeSessionID string,
 	agentCapabilities any,
@@ -268,40 +268,14 @@ func (m *Manager) attachDevinACPSession(
 	if !capabilitiesContain(agentCapabilities, "loadSession") {
 		return errors.New("Devin ACP agent cannot attach an existing session")
 	}
-	done := make(chan error, 1)
-	go func() {
-		_, err := client.request(ctx, "session/load", map[string]any{
-			"sessionId":  nativeSessionID,
-			"cwd":        session.Cwd,
-			"mcpServers": []any{},
-		})
-		done <- err
-	}()
 	run := &activeRun{sessionID: session.ID, runID: "devin-attach"}
 	proj := newDevinRunProjection()
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case err := <-done:
-			for {
-				select {
-				case message, ok := <-client.events:
-					if !ok {
-						return err
-					}
-					m.dispatchDevinACPMessage(client, session, run, proj, message, devinACPDispatchDetached)
-				default:
-					return err
-				}
-			}
-		case message, ok := <-client.events:
-			if !ok {
-				return errors.New("Devin ACP process closed")
-			}
-			m.dispatchDevinACPMessage(client, session, run, proj, message, devinACPDispatchDetached)
-		}
-	}
+	_, err := client.requestDrainingEvents(ctx, "session/load", map[string]any{
+		"sessionId": nativeSessionID, "cwd": session.Cwd, "mcpServers": []any{},
+	}, func(message acpMessage) {
+		m.dispatchDevinACPMessage(client, session, run, proj, message, devinACPDispatchDetached)
+	})
+	return err
 }
 
 // matchDevinForkStep resolves the native prompt step for the selected
@@ -468,7 +442,7 @@ func (m *Manager) captureDevinForkedHistory(ctx context.Context, branch tables.W
 		userCount++
 		m.emitDevinCapturedUserMessage(branch, currentRun, text)
 	}
-	processMessage := func(message devinACPMessage) {
+	processMessage := func(message acpMessage) {
 		if message.Method == "session/update" && devinACPSessionUpdateKind(message.Params) != "user_message_chunk" {
 			flushUser()
 		}

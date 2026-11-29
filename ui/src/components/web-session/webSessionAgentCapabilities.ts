@@ -119,5 +119,18 @@ export function resolveWebSessionAgentCapability(
         config.supportsDevinSubAgents === true,
     };
   }
+  if (agent === 'agy') {
+    return {
+      ...fallback,
+      installed: config.hasAgy === true,
+      version: config.agyVersion,
+      supportsWebSession: config.hasAgy === true && config.supportsAgyWebSession !== false,
+      supportsImages: true,
+      supportsCompaction: false,
+      supportsSteer: true,
+      supportsFork: false,
+      supportsFollowUp: true,
+    };
+  }
   return fallback;
 }

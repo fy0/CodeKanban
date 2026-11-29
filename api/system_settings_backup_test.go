@@ -113,6 +113,60 @@ terminal:
 	}
 }
 
+func TestSystemSettingsBackupKeepsAgyAPIKeyLocal(t *testing.T) {
+	const key = "local-test-key"
+	cfg, _ := loadSystemSettingsBackupTestConfig(t, `
+developer:
+  webSessionAgyAuthMode: api_key
+  webSessionAgyApiKey: `+key+`
+  webSessionAgyDefaultModel: gemini-4-neon
+  webSessionAgyDefaultReasoningEffort: high
+  webSessionAgyDefaultPermissionLevel: yolo
+`)
+	built := utils.BuildSettingsBackupServerPayload(cfg)
+	app := newSystemSettingsBackupTestApp(t, cfg, nil, nil)
+	resp := mustSystemSettingsBackupRequest(t, app, http.MethodGet, "/api/v1/system/settings-backup/export", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("export status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(raw, []byte(key)) {
+		t.Fatal("export exposed the local AGY API key")
+	}
+	var payload settingsBackupResponseEnvelope[utils.SettingsBackupFile]
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatal(err)
+	}
+	backup := payload.Item
+	if backup.Payload.Server == nil {
+		t.Fatal("missing exported server payload")
+	}
+	for _, developer := range []*utils.DeveloperConfig{built.Developer, backup.Payload.Server.Developer} {
+		if developer == nil || developer.WebSessionAgyApiKey != "" || developer.WebSessionAgyAuthMode != "api_key" ||
+			developer.WebSessionAgyDefaultModel != "gemini-4-neon" || developer.WebSessionAgyDefaultReasoningEffort != "high" ||
+			developer.WebSessionAgyDefaultPermissionLevel != "yolo" {
+			t.Fatal("backup must preserve AGY settings except the local API key")
+		}
+	}
+	developer := backup.Payload.Server.Developer
+	developer.WebSessionAgyDefaultModel = "gemini-fixed"
+	backup.Payload.Server = &utils.SettingsBackupServerPayload{Developer: developer}
+	body, err := json.Marshal(backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp = mustSystemSettingsBackupRequest(t, app, http.MethodPost, "/api/v1/system/settings-backup/import", bytes.NewBuffer(body))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("import status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	if cfg.Developer.WebSessionAgyApiKey != key || cfg.Developer.WebSessionAgyDefaultModel != "gemini-fixed" {
+		t.Fatal("import must apply the backed-up AGY defaults without replacing the local API key")
+	}
+}
+
 func TestSystemSettingsBackupPreviewWarnsOnVersionDifference(t *testing.T) {
 	cfg, _ := loadSystemSettingsBackupTestConfig(t, "")
 	oldAppInfo := appInfo

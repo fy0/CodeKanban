@@ -2345,7 +2345,8 @@
                     v-if="
                       (selectedAgent === 'codex' ||
                         selectedAgent === 'pi' ||
-                        selectedAgent === 'devin') &&
+                        selectedAgent === 'devin' ||
+                        (selectedAgent === 'agy' && agyReasoningEffortAdjustable)) &&
                       !isDevinFusionModel
                     "
                     :show="isMobile ? undefined : showReasoningSelector"
@@ -3160,7 +3161,7 @@
                     class="composer-icon-btn composer-icon-btn-mobile"
                     :title="t('webSession.attachImage')"
                     :aria-label="t('webSession.attachImage')"
-                    :disabled="!isComposerTargetReady"
+                    :disabled="!isComposerTargetReady || !supportsImages"
                     @pointerdown.stop.prevent="handleMobileAttachmentTrigger"
                     @click.stop.prevent
                     @keydown.enter.stop.prevent="handleMobileAttachmentTrigger"
@@ -3288,7 +3289,7 @@
                   <button
                     type="button"
                     class="composer-icon-btn"
-                    :disabled="!isComposerTargetReady"
+                    :disabled="!isComposerTargetReady || !supportsImages"
                     :title="t('webSession.attachImage')"
                     :aria-label="t('webSession.attachImage')"
                     @click="openFilePicker"
@@ -3360,7 +3361,7 @@
                   </n-button>
                   <template v-if="isRunActive">
                     <n-button
-                      v-if="!isMobile"
+                      v-if="!isMobile && supportsSteer"
                       secondary
                       class="composer-queue-btn"
                       :loading="isSubmittingQueuedMessage"
@@ -3376,7 +3377,8 @@
                         :title="isMobile ? sendButtonLabel : undefined"
                         :aria-label="isMobile ? sendButtonLabel : undefined"
                         :loading="
-                          isSubmittingRedirectedMessage || (isMobile && isSubmittingQueuedMessage)
+                          isSubmittingRedirectedMessage ||
+                          ((!supportsSteer || isMobile) && isSubmittingQueuedMessage)
                         "
                         :disabled="!canStageDuringRun"
                         @pointerdown="handlePrimarySendPointerDown"
@@ -3820,6 +3822,8 @@ import {
   resolveCodexModelMenuOptions,
   resolveCodexModelOption,
   resolveCodexReasoningEfforts,
+  resolveAgyModelOptions,
+  resolveAgyReasoningEfforts,
   resolveDevinModelOptions,
   resolveDevinModelForReasoning,
   resolveDevinModelOptionGroups,
@@ -4822,6 +4826,7 @@ const runtimeCodexCapability = computed(() => runtimeCapabilityFor('codex'));
 const runtimeClaudeCapability = computed(() => runtimeCapabilityFor('claude'));
 const runtimePiCapability = computed(() => runtimeCapabilityFor('pi'));
 const runtimeDevinCapability = computed(() => runtimeCapabilityFor('devin'));
+const runtimeAgyCapability = computed(() => runtimeCapabilityFor('agy'));
 const piRuntimeCapabilitiesLoading = computed(() =>
   isPiRuntimeCapabilityPending(codexRuntimeConfigReady.value, runtimeConfig.value)
 );
@@ -4856,6 +4861,8 @@ const piUnavailableAgentLabel = computed(() => {
 const runtimeHasCodex = computed(() => runtimeCodexCapability.value.supportsWebSession);
 const runtimeHasClaudeCode = computed(() => runtimeClaudeCapability.value.supportsWebSession);
 const runtimeHasDevin = computed(() => runtimeDevinCapability.value.supportsWebSession);
+const runtimeHasAgy = computed(() => runtimeAgyCapability.value.installed);
+const runtimeAgyAuthRequired = computed(() => codexRuntimeConfig.value?.agyAuthRequired === true);
 const runtimeCodexVersion = computed(() => codexRuntimeConfig.value?.codexVersion?.trim() || '');
 const runtimeMultiAgentV2MinVersion = computed(
   () =>
@@ -6372,15 +6379,20 @@ const approvalSubmitting = computed(() => {
 });
 const canApproveWithYolo = computed(
   () =>
-    (currentRealSession.value?.agent === 'devin' || currentRealSession.value?.agent === 'claude') &&
+    (currentRealSession.value?.agent === 'devin' ||
+      currentRealSession.value?.agent === 'claude' ||
+      currentRealSession.value?.agent === 'agy') &&
     currentRealSession.value.permissionLevel !== 'yolo'
 );
 // Devin's request_permission often carries only a toolCallId, so the stored
 // prompt is a generic fallback. When the tool call is on the timeline, prefer
 // its real title/command — this also repairs approvals persisted before the
 // backend started filling those fields.
-function isGenericDevinApprovalPrompt(prompt: string) {
-  return /^Devin is waiting for (permission to continue|approval to use [^.]+)\.$/.test(prompt);
+function isGenericApprovalPrompt(prompt: string) {
+  return (
+    prompt === 'Antigravity is waiting for permission to continue.' ||
+    /^Devin is waiting for (permission to continue|approval to use [^.]+)\.$/.test(prompt)
+  );
 }
 const pendingApprovalTool = computed(() => {
   const itemId = pendingApproval.value?.itemId?.trim() ?? '';
@@ -6397,7 +6409,7 @@ const pendingApprovalTool = computed(() => {
 });
 const pendingApprovalPrompt = computed(() => {
   const prompt = pendingApproval.value?.prompt?.trim() ?? '';
-  if (prompt && !isGenericDevinApprovalPrompt(prompt)) {
+  if (prompt && !isGenericApprovalPrompt(prompt)) {
     return prompt;
   }
   return pendingApprovalTool.value?.name?.trim() || prompt;
@@ -7726,9 +7738,11 @@ const canStageDuringRun = computed(
 const canOpenSendQuickActions = computed(() =>
   isRunActive.value ? canStageDuringRun.value : canSend.value
 );
+const supportsSteer = computed(() => runtimeCapabilityFor(selectedAgent.value).supportsSteer);
+const supportsImages = computed(() => runtimeCapabilityFor(selectedAgent.value).supportsImages);
 const sendButtonLabel = computed(() => {
   if (isRunActive.value) {
-    return t('webSession.preinputRedirect');
+    return t(supportsSteer.value ? 'webSession.preinputRedirect' : 'webSession.preinputQueue');
   }
   return isSendConflictConfirmationArmed.value
     ? t('webSession.sendEmphatic')
@@ -7737,16 +7751,13 @@ const sendButtonLabel = computed(() => {
 const sendQuickActionOptions = computed<DropdownOption[]>(() => {
   const options: DropdownOption[] = [];
   if (isRunActive.value) {
-    options.push(
-      {
+    if (supportsSteer.value) {
+      options.push({
         key: 'redirect',
         label: sendButtonLabel.value,
-      },
-      {
-        key: 'queue',
-        label: t('webSession.preinputQueue'),
-      }
-    );
+      });
+    }
+    options.push({ key: 'queue', label: t('webSession.preinputQueue') });
   } else {
     options.push({
       key: 'send',
@@ -7884,6 +7895,14 @@ const composerHint = computed(() => {
   }
   if (codexRuntimeConfig.value && selectedAgent.value === 'devin' && !runtimeHasDevin.value) {
     return t('webSession.composerHintDevinMissing');
+  }
+  if (codexRuntimeConfig.value && selectedAgent.value === 'agy') {
+    if (!runtimeHasAgy.value) {
+      return t('webSession.composerHintAgyMissing');
+    }
+    if (runtimeAgyAuthRequired.value) {
+      return t('webSession.composerHintAgyAuthRequired');
+    }
   }
   if (selectedAgent.value === 'pi' && piRuntimeCapabilitiesLoading.value) {
     return t('webSession.composerHintPiChecking');
@@ -8767,7 +8786,7 @@ async function handlePrimarySendButtonClick() {
   }
   closeSendQuickActions();
   if (isRunActive.value) {
-    await handlePreinput('redirect');
+    await handlePreinput(supportsSteer.value ? 'redirect' : 'queue');
     return;
   }
   await handleSubmit();
@@ -9879,7 +9898,10 @@ function normalizeDraftSession(
     return null;
   }
   const agent: WebSessionAgent =
-    session.agent === 'claude' || session.agent === 'pi' || session.agent === 'devin'
+    session.agent === 'claude' ||
+    session.agent === 'pi' ||
+    session.agent === 'devin' ||
+    session.agent === 'agy'
       ? session.agent
       : 'codex';
   const requestedWorktreeId =
@@ -9892,6 +9914,7 @@ function normalizeDraftSession(
     worktreeId: presentation.worktreeId,
     orderIndex: Number.MAX_SAFE_INTEGER - index,
     agent,
+    backend: agent === 'agy' ? 'agy_acp' : undefined,
     claudeRuntime: session.claudeRuntime === 'ccr' ? 'ccr' : 'claude',
     title: presentation.title,
     model:
@@ -9951,7 +9974,12 @@ function normalizeDraftSession(
         ? session.activityAt
         : nowIso,
     lastMessageAt: null,
-    sourceKind: typeof session.sourceKind === 'string' ? session.sourceKind : 'codex_app_server',
+    sourceKind:
+      agent === 'agy'
+        ? 'agy_acp'
+        : typeof session.sourceKind === 'string'
+          ? session.sourceKind
+          : 'codex_app_server',
     syncState: normalizeWebSessionSyncState(session.syncState),
     sourceCreatedAt: null,
     sourceUpdatedAt: null,
@@ -10374,6 +10402,7 @@ function createDraftSession(forceAgent?: WebSessionAgent, options?: { title?: st
     worktreeId: context.worktreeId,
     orderIndex: Number.MAX_SAFE_INTEGER - draftSessions.value.length,
     agent: nextAgent,
+    backend: nextAgent === 'agy' ? 'agy_acp' : undefined,
     claudeRuntime:
       nextAgent === 'claude'
         ? source?.agent === 'claude'
@@ -10422,13 +10451,15 @@ function createDraftSession(forceAgent?: WebSessionAgent, options?: { title?: st
     activityAt: nowIso,
     lastMessageAt: null,
     sourceKind:
-      nextAgent === 'codex'
-        ? 'codex_app_server'
-        : nextAgent === 'pi'
-          ? 'pi_rpc'
-          : nextAgent === 'devin'
-            ? 'devin_acp'
-            : 'claude_stream_json',
+      nextAgent === 'agy'
+        ? 'agy_acp'
+        : nextAgent === 'codex'
+          ? 'codex_app_server'
+          : nextAgent === 'pi'
+            ? 'pi_rpc'
+            : nextAgent === 'devin'
+              ? 'devin_acp'
+              : 'claude_stream_json',
     syncState: 'missing',
     sourceCreatedAt: null,
     sourceUpdatedAt: null,
@@ -11514,10 +11545,11 @@ const agentOptions: Array<{ label: string; value: WebSessionAgent }> = [
   { label: 'Claude', value: 'claude' },
   { label: 'Pi', value: 'pi' },
   { label: 'Devin', value: 'devin' },
+  { label: 'Antigravity', value: 'agy' },
 ];
 const showModelSelector = ref(false);
 const showReasoningSelector = ref(false);
-const hasModelSearch = computed(() => ['codex', 'pi', 'devin'].includes(selectedAgent.value));
+const hasModelSearch = computed(() => ['codex', 'pi', 'devin', 'agy'].includes(selectedAgent.value));
 const modelSearchPlaceholder = computed(() =>
   t(
     selectedAgent.value === 'codex'
@@ -11538,7 +11570,7 @@ const devinFrequentModelValues = useStorage<string[]>(
   'codekanban-web-session-devin-frequent-models',
   []
 );
-type WebSessionCustomModelAgent = Extract<WebSessionAgent, 'claude' | 'codex' | 'devin'>;
+type WebSessionCustomModelAgent = Exclude<WebSessionAgent, 'pi'>;
 const customModelValuesByAgent = useStorage<Partial<Record<WebSessionCustomModelAgent, string[]>>>(
   'codekanban-web-session-custom-models',
   {}
@@ -11626,7 +11658,9 @@ const agentDropdownOptions = computed<DropdownOption[]>(() =>
           ? piUnavailableAgentLabel.value
           : option.value === 'devin' && codexRuntimeConfig.value && !runtimeHasDevin.value
             ? t('webSession.devinNotInstalledAgentLabel')
-            : option.label,
+            : option.value === 'agy' && codexRuntimeConfig.value && !runtimeHasAgy.value
+              ? t('webSession.agyNotInstalledAgentLabel')
+              : option.label,
     key: option.value,
     value: option.value,
   }))
@@ -11641,6 +11675,9 @@ function getAgentIcon(agent: WebSessionAgent | string) {
   if (agent === 'pi') {
     return getAssistantIconByType('pi');
   }
+  if (agent === 'agy') {
+    return getAssistantIconByType('agy');
+  }
   return getAssistantIconByType(agent === 'devin' ? 'devin' : 'codex');
 }
 
@@ -11648,6 +11685,7 @@ function getAgentDisplayName(agent: WebSessionAgent) {
   if (agent === 'claude') return 'Claude Code';
   if (agent === 'pi') return 'Pi';
   if (agent === 'devin') return 'Devin';
+  if (agent === 'agy') return 'Antigravity';
   return 'Codex';
 }
 
@@ -11660,8 +11698,8 @@ async function handleAgentDropdownSelect(key: string | number) {
   if (agentSwitchDisabled.value) {
     return;
   }
-  const next = String(key);
-  if (next !== 'claude' && next !== 'codex' && next !== 'pi' && next !== 'devin') {
+  const next = agentOptions.find(option => option.value === key)?.value;
+  if (!next) {
     return;
   }
   if (next === 'pi' && !(await ensurePiProjectTrust(true))) {
@@ -11718,6 +11756,7 @@ function getKnownModelLabel(value?: string | null) {
       ...codexModelMenuOptions.value.primary,
       ...codexModelMenuOptions.value.additional,
       ...resolveDevinModelOptions(runtimeConfig.value?.devinModels ?? []),
+      ...resolveAgyModelOptions(runtimeConfig.value?.agyModels ?? []),
       ...resolvePiModelOptions(runtimeConfig.value?.piModels ?? []),
     ].find(option => option.value === normalizedModel)?.label ??
     resolveCodexModelOption(normalizedModel).label
@@ -11957,6 +11996,8 @@ function configuredDefaultModelFor(agent: WebSessionAgent) {
       return developerConfig.value.webSessionPiDefaultModel;
     case 'devin':
       return developerConfig.value.webSessionDevinDefaultModel;
+    case 'agy':
+      return developerConfig.value.webSessionAgyDefaultModel;
     default:
       return developerConfig.value.webSessionCodexDefaultModel;
   }
@@ -11970,6 +12011,8 @@ function configuredDefaultReasoningEffortFor(agent: WebSessionAgent) {
       return developerConfig.value.webSessionPiDefaultReasoningEffort;
     case 'devin':
       return developerConfig.value.webSessionDevinDefaultReasoningEffort;
+    case 'agy':
+      return developerConfig.value.webSessionAgyDefaultReasoningEffort;
     default:
       return developerConfig.value.webSessionCodexDefaultReasoningEffort;
   }
@@ -11995,6 +12038,9 @@ function defaultReasoningEffortForAgent(agent: WebSessionAgent): WebSessionReaso
 }
 
 function configuredDefaultPermissionLevelFor(agent: WebSessionAgent) {
+  if (agent === 'agy') {
+    return developerConfig.value.webSessionAgyDefaultPermissionLevel;
+  }
   return agent === 'devin'
     ? developerConfig.value.webSessionDevinDefaultPermissionLevel
     : developerConfig.value.webSessionCodexDefaultPermissionLevel;
@@ -12041,6 +12087,10 @@ function reasoningEffortForModel(
       model,
       currentEffort
     );
+  }
+  if (selectedAgent.value === 'agy') {
+    const supported = resolveAgyReasoningEfforts(runtimeConfig.value?.agyModels ?? [], model);
+    return supported.includes(currentEffort) ? currentEffort : 'default';
   }
   const supported = supportedCodexReasoningEfforts(model);
   if (!supported || currentEffort === 'default' || supported.includes(currentEffort)) {
@@ -12419,6 +12469,9 @@ function builtinModelValuesForAgent(agent: WebSessionAgent) {
       ),
     ];
   }
+  if (agent === 'agy') {
+    return (runtimeConfig.value?.agyModels ?? []).map(model => model.model);
+  }
   return resolvePiModelOptions(runtimeConfig.value?.piModels ?? []).map(option => option.value);
 }
 
@@ -12454,7 +12507,7 @@ function rememberCustomModelForAgent(agent: WebSessionCustomModelAgent, model: s
 
 const customModelOptions = computed(() => {
   const agent = selectedAgent.value;
-  if (agent !== 'claude' && agent !== 'codex' && agent !== 'devin') {
+  if (agent === 'pi') {
     return [];
   }
   return resolveCustomModelOptions(customModelsForAgent(agent), builtinModelValuesForAgent(agent));
@@ -12516,6 +12569,26 @@ const modelOptions = computed(() => {
       ? filteredPiModelOptionGroups.value
       : withCurrentPiModelOption(filteredPiModelOptionGroups.value, activeModel);
   }
+  if (selectedAgent.value === 'agy') {
+    const options = [
+      ...resolveAgyModelOptions(runtimeConfig.value?.agyModels ?? []),
+      ...customModelOptions.value,
+    ];
+    const query = modelSearchQuery.value.trim().toLowerCase();
+    const matches = query
+      ? options.filter(option =>
+          [option.label, option.value, option.modelDescription]
+            .join(' ')
+            .toLowerCase()
+            .includes(query)
+        )
+      : withCurrentModelOption(options, activeModel);
+    return [
+      { label: t('common.default'), value: '' },
+      ...matches,
+      { label: t('webSession.customModel'), value: CUSTOM_MODEL_VALUE },
+    ];
+  }
   return [
     ...resolveCodexModelOptionGroups({
       models: runtimeConfig.value?.models ?? [],
@@ -12533,6 +12606,12 @@ const modelOptions = computed(() => {
   ];
 });
 
+const agyReasoningEffortAdjustable = computed(
+  () =>
+    runtimeConfig.value?.agyModels?.find(model => model.model === selectedModel.value)
+      ?.effortAdjustable !== false
+);
+
 const reasoningEffortOptions = computed(() => {
   if (selectedAgent.value === 'pi') {
     const values = resolvePiReasoningEfforts(
@@ -12544,6 +12623,12 @@ const reasoningEffortOptions = computed(() => {
   if (selectedAgent.value === 'devin') {
     return resolveDevinReasoningEfforts(
       runtimeConfig.value?.devinModels ?? [],
+      selectedModel.value
+    ).map(value => ({ label: reasoningEffortLabel(value), value }));
+  }
+  if (selectedAgent.value === 'agy') {
+    return resolveAgyReasoningEfforts(
+      runtimeConfig.value?.agyModels ?? [],
       selectedModel.value
     ).map(value => ({ label: reasoningEffortLabel(value), value }));
   }
@@ -12592,6 +12677,7 @@ const selectedAgent = computed({
       updateActiveDraftSession(current => ({
         ...current,
         agent: next,
+        backend: next === 'agy' ? 'agy_acp' : undefined,
         claudeRuntime:
           next === 'claude'
             ? current.claudeRuntime === 'ccr'
@@ -12640,7 +12726,7 @@ const selectedModel = computed({
             next,
             'default'
           )
-        : selectedAgent.value === 'codex'
+        : selectedAgent.value === 'codex' || selectedAgent.value === 'agy'
           ? reasoningEffortForModel(next, selection?.reasoningEffort ?? currentEffort)
           : selectedAgent.value === 'pi'
             ? resolvePiReasoningEfforts(runtimeConfig.value?.piModels ?? [], next).includes(
@@ -12731,12 +12817,8 @@ const selectedClaudeRuntime = computed<WebSessionClaudeRuntimeOption>({
 const selectedReasoningEffort = computed<WebSessionReasoningEffort>({
   get: () => {
     const current = currentSession.value?.reasoningEffort ?? draftReasoningEffort.value;
-    return selectedAgent.value === 'devin'
-      ? resolveDevinSelectedReasoningEffort(
-          runtimeConfig.value?.devinModels ?? [],
-          selectedModel.value,
-          current
-        )
+    return selectedAgent.value === 'devin' || selectedAgent.value === 'agy'
+      ? reasoningEffortForModel(selectedModel.value, current)
       : current;
   },
   set: value => {
@@ -12971,11 +13053,7 @@ function openCustomModelDialog() {
   const inputValue = ref((currentSession.value?.model ?? draftModel.value).trim());
   const selectedAgentValue = selectedAgent.value;
   const customModelAgent: WebSessionCustomModelAgent | null =
-    selectedAgentValue === 'claude' ||
-    selectedAgentValue === 'codex' ||
-    selectedAgentValue === 'devin'
-      ? selectedAgentValue
-      : null;
+    selectedAgentValue === 'pi' ? null : selectedAgentValue;
   dialog.create({
     title: t('webSession.customModelTitle'),
     content: () =>
@@ -13027,7 +13105,9 @@ function openCustomModelDialog() {
       }
       const currentEffort = currentSession.value?.reasoningEffort ?? draftReasoningEffort.value;
       const nextEffort =
-        selectedAgent.value === 'codex' || selectedAgent.value === 'devin'
+        selectedAgent.value === 'codex' ||
+        selectedAgent.value === 'devin' ||
+        selectedAgent.value === 'agy'
           ? reasoningEffortForModel(nextModel, currentEffort)
           : currentEffort;
       draftModel.value = nextModel;
@@ -14599,7 +14679,7 @@ function resetComposerDragState() {
 
 async function uploadComposerImages(files: File[]) {
   const sessionId = currentDraftSessionId.value;
-  if (!sessionId || !isComposerTargetReady.value) {
+  if (!sessionId || !isComposerTargetReady.value || !supportsImages.value) {
     return;
   }
   clearComposerTransferError();
@@ -14711,7 +14791,7 @@ async function prepareComposerPaste(options: {
 function handleComposerPaste(event: ClipboardEvent) {
   const sessionId = currentDraftSessionId.value;
   const clipboardData = event.clipboardData;
-  if (!sessionId || !clipboardData || !isComposerTargetReady.value) {
+  if (!sessionId || !clipboardData || !isComposerTargetReady.value || !supportsImages.value) {
     return;
   }
 
@@ -14747,7 +14827,11 @@ function handleComposerPaste(event: ClipboardEvent) {
 }
 
 function handleComposerDragEnter(event: DragEvent) {
-  if (!isComposerTargetReady.value || !hasFileTransfer(event.dataTransfer)) {
+  if (
+    !isComposerTargetReady.value ||
+    !supportsImages.value ||
+    !hasFileTransfer(event.dataTransfer)
+  ) {
     return;
   }
 
@@ -14758,7 +14842,11 @@ function handleComposerDragEnter(event: DragEvent) {
 }
 
 function handleComposerDragOver(event: DragEvent) {
-  if (!isComposerTargetReady.value || !hasFileTransfer(event.dataTransfer)) {
+  if (
+    !isComposerTargetReady.value ||
+    !supportsImages.value ||
+    !hasFileTransfer(event.dataTransfer)
+  ) {
     return;
   }
 
@@ -15744,7 +15832,7 @@ async function triggerPrimaryComposerAction() {
   }
   if (isRunActive.value) {
     if (canStageDuringRun.value) {
-      await handlePreinput('redirect');
+      await handlePreinput(supportsSteer.value ? 'redirect' : 'queue');
     }
     return;
   }

@@ -53,7 +53,10 @@ type activeRun struct {
 	piResponseHistoryErr      error
 	piResponseRequest         *pendingServerRequest
 	app                       *codexAppServerClient
-	devinApp                  *devinACPClient
+	acpApp                    *acpClient
+	acpSessionID              string
+	acpCancelOnce             sync.Once
+	agySteer                  *agySteerState
 	codexThreadID             string
 	codexTurnID               string
 	assistantDeltaSeen        map[string]bool
@@ -246,22 +249,32 @@ func (r *activeRun) codexAppServer() *codexAppServerClient {
 	return r.app
 }
 
-func (r *activeRun) setDevinACP(client *devinACPClient) {
+func (r *activeRun) setACPClient(client *acpClient) {
 	if r == nil {
 		return
 	}
 	r.mu.Lock()
-	r.devinApp = client
+	r.acpApp = client
 	r.mu.Unlock()
 }
 
-func (r *activeRun) devinACP() *devinACPClient {
+func (r *activeRun) acpClient() *acpClient {
 	if r == nil {
 		return nil
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.devinApp
+	return r.acpApp
+}
+
+func (r *activeRun) acpTarget() (*acpClient, string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.acpApp, r.acpSessionID
+}
+
+func (r *activeRun) setDevinACP(client *acpClient) {
+	r.setACPClient(client)
 }
 
 func (r *activeRun) setCodexSteerTarget(threadID string, turnID string) {

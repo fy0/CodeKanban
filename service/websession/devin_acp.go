@@ -1,21 +1,13 @@
 package websession
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"code-kanban/model"
@@ -28,298 +20,30 @@ import (
 
 const devinACPProtocolVersion = 1
 
-type devinACPMessage struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
-	Method  string          `json:"method,omitempty"`
-	Params  json.RawMessage `json:"params,omitempty"`
-	Result  json.RawMessage `json:"result,omitempty"`
-	Error   *devinACPError  `json:"error,omitempty"`
-}
+type (
+	devinACPClient       = acpClient
+	devinACPMessage      = acpMessage
+	devinACPError        = acpError
+	devinACPSessionModes = acpSessionModes
+)
 
-type devinACPError struct {
-	Code    int             `json:"code"`
-	Message string          `json:"message"`
-	Data    json.RawMessage `json:"data,omitempty"`
-}
+func devinACPIDKey(raw json.RawMessage) string { return acpIDKey(raw) }
 
-func (e *devinACPError) Error() string {
-	if e == nil {
-		return "Devin ACP error"
-	}
-	if strings.TrimSpace(e.Message) != "" {
-		return e.Message
-	}
-	return fmt.Sprintf("Devin ACP error %d", e.Code)
-}
+func parseDevinSessionModes(raw json.RawMessage) *acpSessionModes { return parseACPSessionModes(raw) }
 
-type devinACPClient struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	stdout io.ReadCloser
-	stderr io.ReadCloser
-	ctx    context.Context
-
-	writeMu   sync.Mutex
-	pending   map[string]chan devinACPMessage
-	pendingMu sync.Mutex
-	events    chan devinACPMessage
-	closed    chan struct{}
-	closeOnce sync.Once
-	seq       atomic.Uint64
-
-	terminalMu sync.Mutex
-	terminals  map[string]*devinACPTerminal
-
-	// shell is the resolved shell command (binary + startup args) used to run
-	// terminal/create commands, mirroring how interactive terminals resolve it.
-	shell []string
-
-	// modeMu guards the attached session's advertised modes, its ACP session
-	// id, and whether the mode we mapped from the session record was applied.
-	modeMu       sync.Mutex
-	acpSessionID string
-	modes        *devinACPSessionModes
-	modeApplied  bool
-}
-
-// devinACPSessionModes mirrors the `modes` object returned by session/new,
-// session/load, and session/resume.
-type devinACPSessionModes struct {
-	CurrentModeID    string
-	AvailableModeIDs map[string]bool
-}
-
-func parseDevinSessionModes(raw json.RawMessage) *devinACPSessionModes {
-	var result struct {
-		Modes *struct {
-			CurrentModeID  string `json:"currentModeId"`
-			AvailableModes []struct {
-				ID string `json:"id"`
-			} `json:"availableModes"`
-		} `json:"modes"`
-	}
-	if len(raw) == 0 || json.Unmarshal(raw, &result) != nil || result.Modes == nil {
-		return nil
-	}
-	modes := &devinACPSessionModes{
-		CurrentModeID:    strings.TrimSpace(result.Modes.CurrentModeID),
-		AvailableModeIDs: make(map[string]bool, len(result.Modes.AvailableModes)),
-	}
-	for _, mode := range result.Modes.AvailableModes {
-		if id := strings.TrimSpace(mode.ID); id != "" {
-			modes.AvailableModeIDs[id] = true
-		}
-	}
-	return modes
-}
-
-func (c *devinACPClient) setSessionModes(sessionID string, modes *devinACPSessionModes, applied bool) {
-	c.modeMu.Lock()
-	defer c.modeMu.Unlock()
-	c.acpSessionID = sessionID
-	c.modes = modes
-	c.modeApplied = applied
-}
-
-func (c *devinACPClient) modeAppliedSnapshot() bool {
-	c.modeMu.Lock()
-	defer c.modeMu.Unlock()
-	return c.modeApplied
-}
-
-func (c *devinACPClient) sessionModesSnapshot() (*devinACPSessionModes, string) {
-	c.modeMu.Lock()
-	defer c.modeMu.Unlock()
-	return c.modes, c.acpSessionID
-}
-
-type devinACPTerminal struct {
-	id       string
-	cmd      *exec.Cmd
-	outputMu sync.Mutex
-	output   bytes.Buffer
-	done     chan struct{}
-	exitCode *int
-	exitErr  error
-}
-
-type devinACPTerminalWriter struct{ terminal *devinACPTerminal }
-
-func (w devinACPTerminalWriter) Write(data []byte) (int, error) {
-	w.terminal.outputMu.Lock()
-	defer w.terminal.outputMu.Unlock()
-	return w.terminal.output.Write(data)
-}
-
-func startDevinACP(ctx context.Context, path, cwd, model string) (*devinACPClient, error) {
-	parts := splitCommandParts(path)
-	if len(parts) == 0 {
+func startDevinACP(ctx context.Context, path, cwd, model string) (*acpClient, error) {
+	if len(splitCommandParts(path)) == 0 {
 		return nil, errors.New("Devin CLI path is empty")
 	}
-	args := append(parts[1:], "acp")
-	if strings.TrimSpace(model) != "" {
-		args = append(args, "--model", strings.TrimSpace(model))
+	args := []string{"acp"}
+	if model = strings.TrimSpace(model); model != "" {
+		args = append(args, "--model", model)
 	}
-	cmd := exec.CommandContext(ctx, parts[0], args...)
-	cmd.Dir = cwd
-	cmd.Env = os.Environ()
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
+	client, err := startACPClient(ctx, path, args, cwd, nil)
+	if err == nil {
+		client.name = "Devin ACP"
 	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	client := &devinACPClient{
-		cmd:       cmd,
-		stdin:     stdin,
-		stdout:    stdout,
-		stderr:    stderr,
-		ctx:       ctx,
-		pending:   make(map[string]chan devinACPMessage),
-		events:    make(chan devinACPMessage, 64),
-		closed:    make(chan struct{}),
-		terminals: make(map[string]*devinACPTerminal),
-	}
-	// Drain stderr independently so diagnostic output cannot block the ACP
-	// process while the session is streaming events.
-	go func() { _, _ = io.Copy(io.Discard, stderr) }()
-	go client.readLoop()
-	return client, nil
-}
-
-func (c *devinACPClient) readLoop() {
-	defer close(c.events)
-	defer close(c.closed)
-	reader := bufio.NewReaderSize(c.stdout, 64*1024)
-	for {
-		line, err := reader.ReadBytes('\n')
-		line = bytes.TrimSpace(line)
-		if len(line) > 0 {
-			var message devinACPMessage
-			if decodeErr := json.Unmarshal(line, &message); decodeErr != nil {
-				continue
-			}
-			if key := devinACPIDKey(message.ID); key != "" && message.Method == "" {
-				c.pendingMu.Lock()
-				response := c.pending[key]
-				delete(c.pending, key)
-				c.pendingMu.Unlock()
-				if response != nil {
-					response <- message
-					close(response)
-				}
-			} else {
-				select {
-				case c.events <- message:
-				case <-c.ctx.Done():
-					return
-				}
-			}
-		}
-		if err != nil {
-			return
-		}
-	}
-}
-
-func devinACPIDKey(raw json.RawMessage) string {
-	return strings.TrimSpace(string(raw))
-}
-
-func (c *devinACPClient) send(message any) error {
-	data, err := json.Marshal(message)
-	if err != nil {
-		return err
-	}
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	if _, err := c.stdin.Write(append(data, '\n')); err != nil {
-		return err
-	}
-	return nil
-}
-
-func (c *devinACPClient) request(ctx context.Context, method string, params any) (json.RawMessage, error) {
-	id := c.seq.Add(1)
-	rawID := json.RawMessage(strconv.FormatUint(id, 10))
-	response := make(chan devinACPMessage, 1)
-	key := devinACPIDKey(rawID)
-	c.pendingMu.Lock()
-	c.pending[key] = response
-	c.pendingMu.Unlock()
-	if err := c.send(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}); err != nil {
-		c.pendingMu.Lock()
-		delete(c.pending, key)
-		c.pendingMu.Unlock()
-		return nil, err
-	}
-	select {
-	case message := <-response:
-		if message.Error != nil {
-			return nil, message.Error
-		}
-		return message.Result, nil
-	case <-ctx.Done():
-		c.pendingMu.Lock()
-		delete(c.pending, key)
-		c.pendingMu.Unlock()
-		return nil, ctx.Err()
-	case <-c.closed:
-		return nil, errors.New("Devin ACP process closed")
-	}
-}
-
-func (c *devinACPClient) respond(id json.RawMessage, result any) error {
-	return c.send(map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(id), "result": result})
-}
-
-func (c *devinACPClient) respondError(id json.RawMessage, code int, message string) error {
-	return c.send(map[string]any{
-		"jsonrpc": "2.0", "id": json.RawMessage(id),
-		"error": map[string]any{"code": code, "message": message},
-	})
-}
-
-func (c *devinACPClient) notify(method string, params any) error {
-	return c.send(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
-}
-
-func (c *devinACPClient) close() {
-	if c == nil {
-		return
-	}
-	c.closeOnce.Do(func() {
-		_ = c.stdin.Close()
-		for _, terminal := range c.terminalsSnapshot() {
-			if terminal.cmd.Process != nil {
-				_ = terminal.cmd.Process.Kill()
-			}
-		}
-		if c.cmd.Process != nil {
-			_ = c.cmd.Process.Kill()
-		}
-		_ = c.cmd.Wait()
-	})
-}
-
-func (c *devinACPClient) terminalsSnapshot() []*devinACPTerminal {
-	c.terminalMu.Lock()
-	defer c.terminalMu.Unlock()
-	items := make([]*devinACPTerminal, 0, len(c.terminals))
-	for _, terminal := range c.terminals {
-		items = append(items, terminal)
-	}
-	return items
+	return client, err
 }
 
 func (m *Manager) runDevinACPSession(ctx context.Context, run *activeRun, session tables.WebSessionTable, text string, attachments []Attachment) {
@@ -342,7 +66,7 @@ func (m *Manager) runDevinACPSession(ctx context.Context, run *activeRun, sessio
 		return
 	}
 	client.shell, _ = utils.ResolveShellCommand("", m.terminalShellConfig())
-	run.setDevinACP(client)
+	run.setACPClient(client)
 	run.setCommand(client.cmd)
 	defer client.close()
 
@@ -352,11 +76,12 @@ func (m *Manager) runDevinACPSession(ctx context.Context, run *activeRun, sessio
 		return
 	}
 	var initializeResult map[string]any
+	client.negotiateProtocol(initialize)
 	_ = json.Unmarshal(initialize, &initializeResult)
 
 	proj := newDevinRunProjection()
 	nativeSessionID := pointerString(session.NativeSessionID)
-	var sessionModes *devinACPSessionModes
+	var sessionModes *acpSessionModes
 	var sessionResult json.RawMessage
 	if nativeSessionID == "" {
 		result, requestErr := client.request(ctx, "session/new", map[string]any{
@@ -377,7 +102,7 @@ func (m *Manager) runDevinACPSession(ctx context.Context, run *activeRun, sessio
 		nativeSessionID = created.SessionID
 		session.NativeSessionID = &nativeSessionID
 		sessionResult = result
-		sessionModes = parseDevinSessionModes(result)
+		sessionModes = parseACPSessionModes(result)
 		_ = m.updateRuntimeState(context.Background(), session.ID, map[string]any{
 			"native_session_id": nativeSessionID,
 			"updated_at":        time.Now(),
@@ -395,7 +120,7 @@ func (m *Manager) runDevinACPSession(ctx context.Context, run *activeRun, sessio
 			}); requestErr == nil {
 				resumed = true
 				sessionResult = result
-				sessionModes = parseDevinSessionModes(result)
+				sessionModes = parseACPSessionModes(result)
 			} else {
 				resumeErr = requestErr
 			}
@@ -409,13 +134,16 @@ func (m *Manager) runDevinACPSession(ctx context.Context, run *activeRun, sessio
 				return
 			}
 			sessionResult = result
-			sessionModes = parseDevinSessionModes(result)
+			sessionModes = parseACPSessionModes(result)
 		case resumeErr != nil:
 			m.handleRunFailure(session.ID, session, run, fmt.Errorf("Devin ACP session/resume failed: %w", resumeErr))
 			return
 		}
 	}
 
+	run.mu.Lock()
+	run.acpSessionID = nativeSessionID
+	run.mu.Unlock()
 	m.applyDevinSessionMode(ctx, client, session, nativeSessionID, sessionModes)
 
 	eventsDone := make(chan struct{})
@@ -550,77 +278,15 @@ func (m *Manager) devinModelSupportsImages(model string) (known bool, supports b
 	return false, false
 }
 
-func capabilitiesContain(raw any, key string) bool {
-	values, ok := raw.(map[string]any)
-	if !ok {
-		return false
-	}
-	value, ok := values[key]
-	return ok && value != nil
+func (m *Manager) loadDevinACPSession(ctx context.Context, client *acpClient, session tables.WebSessionTable, run *activeRun, proj *devinRunProjection, nativeSessionID string) (json.RawMessage, error) {
+	return client.requestDrainingEvents(ctx, "session/load", map[string]any{
+		"sessionId": nativeSessionID, "cwd": session.Cwd, "mcpServers": []any{},
+	}, func(message acpMessage) {
+		m.dispatchDevinACPMessage(client, session, run, proj, message, devinACPDispatchReplay)
+	})
 }
 
-// sessionCapabilitiesContain reports whether agentCapabilities advertises the
-// named sessionCapabilities entry (e.g. "resume").
-func sessionCapabilitiesContain(raw any, key string) bool {
-	values, ok := raw.(map[string]any)
-	if !ok {
-		return false
-	}
-	scoped, ok := values["sessionCapabilities"].(map[string]any)
-	if !ok {
-		return false
-	}
-	value, ok := scoped[key]
-	return ok && value != nil
-}
-
-// loadDevinACPSession performs session/load while draining client.events. Per
-// the ACP spec the agent replays the entire conversation as session/update
-// notifications before responding; those replays are discarded here so prior
-// replies are not appended to the run again. Draining during the call also
-// keeps the buffered events channel from filling up and deadlocking the load.
-func (m *Manager) loadDevinACPSession(ctx context.Context, client *devinACPClient, session tables.WebSessionTable, run *activeRun, proj *devinRunProjection, nativeSessionID string) (json.RawMessage, error) {
-	type loadResult struct {
-		raw json.RawMessage
-		err error
-	}
-	done := make(chan loadResult, 1)
-	go func() {
-		raw, err := client.request(ctx, "session/load", map[string]any{
-			"sessionId":  nativeSessionID,
-			"cwd":        session.Cwd,
-			"mcpServers": []any{},
-		})
-		done <- loadResult{raw: raw, err: err}
-	}()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case res := <-done:
-			// The response is ordered after every replayed notification on
-			// the wire, so whatever is still queued is history — discard it.
-			for {
-				select {
-				case message, ok := <-client.events:
-					if !ok {
-						return res.raw, res.err
-					}
-					m.dispatchDevinACPMessage(client, session, run, proj, message, devinACPDispatchReplay)
-				default:
-					return res.raw, res.err
-				}
-			}
-		case message, ok := <-client.events:
-			if !ok {
-				return nil, errors.New("Devin ACP process closed")
-			}
-			m.dispatchDevinACPMessage(client, session, run, proj, message, devinACPDispatchReplay)
-		}
-	}
-}
-
-func (m *Manager) consumeDevinACPEvents(ctx context.Context, client *devinACPClient, session tables.WebSessionTable, run *activeRun, proj *devinRunProjection) {
+func (m *Manager) consumeDevinACPEvents(ctx context.Context, client *acpClient, session tables.WebSessionTable, run *activeRun, proj *devinRunProjection) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -658,7 +324,7 @@ const (
 )
 
 // dispatchDevinACPMessage routes one agent→client message.
-func (m *Manager) dispatchDevinACPMessage(client *devinACPClient, session tables.WebSessionTable, run *activeRun, proj *devinRunProjection, message devinACPMessage, mode devinACPDispatchMode) {
+func (m *Manager) dispatchDevinACPMessage(client *acpClient, session tables.WebSessionTable, run *activeRun, proj *devinRunProjection, message acpMessage, mode devinACPDispatchMode) {
 	if message.Method == "session/update" {
 		if mode == devinACPDispatchLive || mode == devinACPDispatchCapture {
 			m.handleDevinACPUpdate(session, run, proj, message.Params)
@@ -698,39 +364,12 @@ func (m *Manager) dispatchDevinACPMessage(client *devinACPClient, session tables
 	}
 }
 
-func (m *Manager) handleDevinTerminalRequest(client *devinACPClient, session tables.WebSessionTable, run *activeRun, message devinACPMessage) {
-	var params map[string]any
-	if err := json.Unmarshal(message.Params, &params); err != nil {
-		_ = client.respondError(message.ID, -32602, err.Error())
-		return
-	}
-	var result map[string]any
-	var err error
-	switch message.Method {
-	case "terminal/create":
-		result, err = client.terminalCreate(params, session.Cwd)
-	case "terminal/output":
-		result, err = client.terminalOutput(params, false)
-	case "terminal/wait_for_exit":
-		result, err = client.terminalOutput(params, true)
-	case "terminal/kill":
-		err = client.terminalKill(params)
-		result = map[string]any{}
-	case "terminal/release":
-		err = client.terminalRelease(params)
-		result = map[string]any{}
-	default:
-		_ = client.respondError(message.ID, -32601, "unsupported method: "+message.Method)
-		return
-	}
-	if err != nil {
-		_ = client.respondError(message.ID, -32603, err.Error())
+func (m *Manager) handleDevinTerminalRequest(client *acpClient, session tables.WebSessionTable, run *activeRun, message acpMessage) {
+	if err := client.handleACPTerminalRequest(message, session.Cwd, true); err != nil {
 		m.appendRunNote(session.ID, session, run, "warning",
 			"Devin terminal request failed: "+err.Error(),
 			map[string]any{"method": message.Method, "code": "devin_terminal_error"})
-		return
 	}
-	_ = client.respond(message.ID, result)
 }
 
 // devinMessageState tracks one streaming context's open assistant message and
@@ -1844,7 +1483,7 @@ func devinSessionModeID(session tables.WebSessionTable) string {
 // applyDevinSessionMode pushes the mapped mode to the agent via
 // session/set_mode. Unknown mode ids are silently reset to the agent default,
 // so the request is only sent when the target is in availableModes.
-func (m *Manager) applyDevinSessionMode(ctx context.Context, client *devinACPClient, session tables.WebSessionTable, nativeSessionID string, modes *devinACPSessionModes) {
+func (m *Manager) applyDevinSessionMode(ctx context.Context, client *acpClient, session tables.WebSessionTable, nativeSessionID string, modes *acpSessionModes) {
 	if client == nil {
 		return
 	}
@@ -1887,7 +1526,7 @@ func (m *Manager) syncDevinSessionMode(ctx context.Context, sessionID string) {
 		// session/set_mode now would race the agent's own switch on approval.
 		return
 	}
-	client := run.devinACP()
+	client := run.acpClient()
 	if client == nil {
 		return
 	}
@@ -1902,7 +1541,7 @@ func (m *Manager) syncDevinSessionMode(ctx context.Context, sessionID string) {
 	m.applyDevinSessionMode(ctx, client, record, nativeSessionID, modes)
 }
 
-func (m *Manager) handleDevinPermissionRequest(client *devinACPClient, session tables.WebSessionTable, run *activeRun, proj *devinRunProjection, message devinACPMessage) {
+func (m *Manager) handleDevinPermissionRequest(client *acpClient, session tables.WebSessionTable, run *activeRun, proj *devinRunProjection, message acpMessage) {
 	// The event loop holds the session snapshot from the start of the run.
 	// Honor permission changes made while a previous request was pending.
 	current, err := m.GetSession(context.Background(), session.ID)
@@ -2094,7 +1733,7 @@ func (m *Manager) devinPendingPlanApproval(sessionID string) (*activeRun, *pendi
 	m.mu.RLock()
 	run := m.runs[sessionID]
 	m.mu.RUnlock()
-	if run == nil || run.backend != SessionBackendDevinACP || run.devinACP() == nil {
+	if run == nil || run.backend != SessionBackendDevinACP || run.acpClient() == nil {
 		return nil, nil
 	}
 	pending, ok := run.pendingApprovalRequest()
@@ -2128,7 +1767,7 @@ func (m *Manager) resolveDevinPlanApprovalForSend(
 	if approve {
 		action = "approve"
 	}
-	if err := run.devinACP().respond(pending.RawID, devinPermissionResponsePayload(action, pending, record)); err != nil {
+	if err := run.acpClient().respond(pending.RawID, devinPermissionResponsePayload(action, pending, record)); err != nil {
 		return true, err
 	}
 	run.clearPendingServerRequest()
@@ -2175,146 +1814,4 @@ func (m *Manager) finishDevinRun(session tables.WebSessionTable, run *activeRun,
 	m.cancelAutoRetryTimer(session.ID)
 	m.broadcastSessionSummary(context.Background(), session.ID)
 	run.syncSourceAfterRun = true
-}
-
-func (c *devinACPClient) terminalCreate(params map[string]any, root string) (map[string]any, error) {
-	command := strings.TrimSpace(stringValue(params["command"]))
-	if command == "" {
-		return nil, errors.New("terminal command is empty")
-	}
-	cwd := filepath.Clean(firstNonEmpty(stringValue(params["cwd"]), root))
-	if !pathWithin(root, cwd) {
-		return nil, errors.New("terminal cwd is outside the session workspace")
-	}
-	args := rawStringSlice(params["args"])
-	cmd := devinShellCommand(c.ctx, c.shell, command, args)
-	cmd.Dir = cwd
-	cmd.Env = os.Environ()
-	terminalID := utils.NewID()
-	terminal := &devinACPTerminal{id: terminalID, cmd: cmd, done: make(chan struct{})}
-	writer := devinACPTerminalWriter{terminal: terminal}
-	cmd.Stdout = writer
-	cmd.Stderr = writer
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	c.terminalMu.Lock()
-	c.terminals[terminalID] = terminal
-	c.terminalMu.Unlock()
-	go func() {
-		err := cmd.Wait()
-		terminal.outputMu.Lock()
-		terminal.exitErr = err
-		if cmd.ProcessState != nil {
-			code := cmd.ProcessState.ExitCode()
-			terminal.exitCode = &code
-		}
-		terminal.outputMu.Unlock()
-		close(terminal.done)
-	}()
-	return map[string]any{"terminalId": terminalID}, nil
-}
-
-func (c *devinACPClient) terminalOutput(params map[string]any, wait bool) (map[string]any, error) {
-	id := strings.TrimSpace(stringValue(params["terminalId"]))
-	c.terminalMu.Lock()
-	terminal := c.terminals[id]
-	c.terminalMu.Unlock()
-	if terminal == nil {
-		return nil, errors.New("terminal not found")
-	}
-	if wait {
-		select {
-		case <-terminal.done:
-		case <-c.ctx.Done():
-			return nil, c.ctx.Err()
-		}
-	}
-	terminal.outputMu.Lock()
-	defer terminal.outputMu.Unlock()
-	result := map[string]any{"output": terminal.output.String(), "truncated": false}
-	if terminal.exitCode != nil {
-		result["exitStatus"] = map[string]any{"exitCode": *terminal.exitCode, "signal": nil}
-	}
-	return result, nil
-}
-
-func (c *devinACPClient) terminalKill(params map[string]any) error {
-	id := strings.TrimSpace(stringValue(params["terminalId"]))
-	c.terminalMu.Lock()
-	terminal := c.terminals[id]
-	c.terminalMu.Unlock()
-	if terminal == nil {
-		return errors.New("terminal not found")
-	}
-	if terminal.cmd.Process != nil {
-		return terminal.cmd.Process.Kill()
-	}
-	return nil
-}
-
-func (c *devinACPClient) terminalRelease(params map[string]any) error {
-	id := strings.TrimSpace(stringValue(params["terminalId"]))
-	c.terminalMu.Lock()
-	delete(c.terminals, id)
-	c.terminalMu.Unlock()
-	return nil
-}
-
-// devinShellCommand runs the ACP terminal command through the resolved shell so
-// command lines that arrive as a single string (e.g. "git status && git log")
-// work, as do plain (command, args) pairs. shell is the resolved shell command
-// (binary + startup args) from utils.ResolveShellCommand; when empty it falls
-// back to cmd /c on Windows and sh -c elsewhere.
-func devinShellCommand(ctx context.Context, shell []string, command string, args []string) *exec.Cmd {
-	line := strings.TrimSpace(command)
-	for _, arg := range args {
-		line += " " + devinShellQuoteArg(arg)
-	}
-	if len(shell) == 0 {
-		if runtime.GOOS == "windows" {
-			return exec.CommandContext(ctx, "cmd", "/c", line)
-		}
-		return exec.CommandContext(ctx, "sh", "-c", line)
-	}
-	shellArgs := append([]string(nil), shell[1:]...)
-	switch name := strings.ToLower(filepath.Base(shell[0])); {
-	case strings.HasPrefix(name, "cmd"):
-		shellArgs = append(shellArgs, "/c", line)
-	case strings.Contains(name, "powershell") || strings.Contains(name, "pwsh"):
-		shellArgs = append(shellArgs, "-NoProfile", "-Command", line)
-	default:
-		shellArgs = append(shellArgs, "-c", line)
-	}
-	return exec.CommandContext(ctx, shell[0], shellArgs...)
-}
-
-func devinShellQuoteArg(arg string) string {
-	if runtime.GOOS == "windows" {
-		if arg == "" {
-			return `""`
-		}
-		if !strings.ContainsAny(arg, " \t&|<>\"^%") {
-			return arg
-		}
-		return `"` + strings.ReplaceAll(arg, `"`, `\"`) + `"`
-	}
-	return `'` + strings.ReplaceAll(arg, `'`, `'\''`) + `'`
-}
-
-func pathWithin(root, target string) bool {
-	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(target))
-	if err != nil {
-		return false
-	}
-	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))) && !filepath.IsAbs(rel)
-}
-
-func rawStringSlice(value any) []string {
-	items, _ := value.([]any)
-	result := make([]string, 0, len(items))
-	for _, item := range items {
-		result = append(result, stringValue(item))
-	}
-	return result
 }

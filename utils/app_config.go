@@ -86,6 +86,11 @@ type DeveloperConfig struct {
 	WebSessionDevinDefaultModel            string                             `json:"webSessionDevinDefaultModel" yaml:"webSessionDevinDefaultModel"`
 	WebSessionDevinDefaultReasoningEffort  string                             `json:"webSessionDevinDefaultReasoningEffort" yaml:"webSessionDevinDefaultReasoningEffort"`
 	WebSessionDevinDefaultPermissionLevel  string                             `json:"webSessionDevinDefaultPermissionLevel" yaml:"webSessionDevinDefaultPermissionLevel"`
+	WebSessionAgyAuthMode                  string                             `json:"webSessionAgyAuthMode" yaml:"webSessionAgyAuthMode"`
+	WebSessionAgyApiKey                    string                             `json:"webSessionAgyApiKey" yaml:"webSessionAgyApiKey"`
+	WebSessionAgyDefaultModel              string                             `json:"webSessionAgyDefaultModel" yaml:"webSessionAgyDefaultModel"`
+	WebSessionAgyDefaultReasoningEffort    string                             `json:"webSessionAgyDefaultReasoningEffort" yaml:"webSessionAgyDefaultReasoningEffort"`
+	WebSessionAgyDefaultPermissionLevel    string                             `json:"webSessionAgyDefaultPermissionLevel" yaml:"webSessionAgyDefaultPermissionLevel"`
 	WebSessionAutoRetryDefaults            WebSessionAutoRetryDefaultsConfig  `json:"webSessionAutoRetryDefaults" yaml:"webSessionAutoRetryDefaults"`
 	WebSessionActiveCallTimeout            WebSessionActiveCallTimeoutConfig  `json:"webSessionActiveCallTimeout" yaml:"webSessionActiveCallTimeout"`
 	WebSessionPromptCacheRenewal           WebSessionPromptCacheRenewalConfig `json:"webSessionPromptCacheRenewal" yaml:"webSessionPromptCacheRenewal"`
@@ -496,6 +501,10 @@ func ReadConfig() *AppConfig {
 			WebSessionDevinDefaultModel:            WebSessionCodexDefaultSetting,
 			WebSessionDevinDefaultReasoningEffort:  WebSessionCodexDefaultSetting,
 			WebSessionDevinDefaultPermissionLevel:  WebSessionCodexDefaultSetting,
+			WebSessionAgyAuthMode:                  "account",
+			WebSessionAgyDefaultModel:              WebSessionCodexDefaultSetting,
+			WebSessionAgyDefaultReasoningEffort:    WebSessionCodexDefaultSetting,
+			WebSessionAgyDefaultPermissionLevel:    WebSessionCodexDefaultSetting,
 			WebSessionAutoRetryDefaults:            NormalizeWebSessionAutoRetryDefaultsConfig(defaultWebSessionAutoRetryDefaultsConfig),
 			WebSessionActiveCallTimeout:            NormalizeWebSessionActiveCallTimeoutConfig(defaultWebSessionActiveCallTimeoutConfig),
 		},
@@ -650,6 +659,14 @@ func NormalizeDeveloperConfig(config DeveloperConfig) DeveloperConfig {
 	config.WebSessionDevinDefaultPermissionLevel = normalizeWebSessionCodexPermissionLevel(
 		config.WebSessionDevinDefaultPermissionLevel,
 	)
+	config.WebSessionAgyAuthMode = strings.ToLower(strings.TrimSpace(config.WebSessionAgyAuthMode))
+	if config.WebSessionAgyAuthMode != "api_key" {
+		config.WebSessionAgyAuthMode = "account"
+	}
+	config.WebSessionAgyApiKey = strings.TrimSpace(config.WebSessionAgyApiKey)
+	config.WebSessionAgyDefaultModel = normalizeWebSessionAgentDefaultModel(config.WebSessionAgyDefaultModel)
+	config.WebSessionAgyDefaultReasoningEffort = normalizeWebSessionCodexReasoningEffort(config.WebSessionAgyDefaultReasoningEffort)
+	config.WebSessionAgyDefaultPermissionLevel = normalizeWebSessionCodexPermissionLevel(config.WebSessionAgyDefaultPermissionLevel)
 	switch strings.ToLower(strings.TrimSpace(config.WebSessionCodexDefaultSyncMode)) {
 	case WebSessionCodexDefaultSetting:
 		config.WebSessionCodexDefaultSyncMode = WebSessionCodexDefaultSetting
@@ -734,6 +751,18 @@ func MergeDeveloperConfig(current DeveloperConfig, incoming DeveloperConfig) Dev
 	}
 	if strings.TrimSpace(incoming.WebSessionDevinDefaultPermissionLevel) == "" {
 		incoming.WebSessionDevinDefaultPermissionLevel = current.WebSessionDevinDefaultPermissionLevel
+	}
+	if strings.TrimSpace(incoming.WebSessionAgyAuthMode) == "" {
+		incoming.WebSessionAgyAuthMode = current.WebSessionAgyAuthMode
+	}
+	if strings.TrimSpace(incoming.WebSessionAgyDefaultModel) == "" {
+		incoming.WebSessionAgyDefaultModel = current.WebSessionAgyDefaultModel
+	}
+	if strings.TrimSpace(incoming.WebSessionAgyDefaultReasoningEffort) == "" {
+		incoming.WebSessionAgyDefaultReasoningEffort = current.WebSessionAgyDefaultReasoningEffort
+	}
+	if strings.TrimSpace(incoming.WebSessionAgyDefaultPermissionLevel) == "" {
+		incoming.WebSessionAgyDefaultPermissionLevel = current.WebSessionAgyDefaultPermissionLevel
 	}
 	if incoming.WebSessionAutoRetryDefaults == (WebSessionAutoRetryDefaultsConfig{}) {
 		incoming.WebSessionAutoRetryDefaults = current.WebSessionAutoRetryDefaults

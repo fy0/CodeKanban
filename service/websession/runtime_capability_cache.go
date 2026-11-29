@@ -27,6 +27,17 @@ type runtimeCapabilityCache[T any] struct {
 	loaded       bool
 	failureCount int
 	inFlight     *runtimeCapabilityFlight
+	ttlForValue  func(T) time.Duration
+}
+
+func (c *runtimeCapabilityCache[T]) invalidate() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var zero T
+	c.value = zero
+	c.loaded = false
+	c.failureCount = 0
+	c.inFlight = nil
 }
 
 func (c *runtimeCapabilityCache[T]) get(
@@ -107,11 +118,21 @@ func (c *runtimeCapabilityCache[T]) refresh(
 	now := time.Now()
 
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	defer close(flight.done)
+	if c.inFlight != flight {
+		return
+	}
+	c.inFlight = nil
 	if err == nil {
 		c.value = clone(value)
 		c.loaded = true
 		c.failureCount = 0
-		c.expiresAt = now.Add(policy.successTTL)
+		ttl := policy.successTTL
+		if c.ttlForValue != nil {
+			ttl = c.ttlForValue(value)
+		}
+		c.expiresAt = now.Add(ttl)
 	} else {
 		if !c.loaded {
 			c.value = clone(value)
@@ -120,11 +141,6 @@ func (c *runtimeCapabilityCache[T]) refresh(
 		c.failureCount++
 		c.expiresAt = now.Add(runtimeCapabilityBackoff(policy, c.failureCount))
 	}
-	if c.inFlight == flight {
-		c.inFlight = nil
-	}
-	close(flight.done)
-	c.mu.Unlock()
 }
 
 func runtimeCapabilityBackoff(policy runtimeCapabilityCachePolicy, failureCount int) time.Duration {

@@ -133,6 +133,15 @@ export function sanitizeDeveloperConfig(value?: Partial<DeveloperConfig> | null)
     webSessionDevinDefaultPermissionLevel: normalizeConfiguredCodexPermissionLevel(
       value?.webSessionDevinDefaultPermissionLevel ?? DEFAULT_WEB_SESSION_CODEX_PERMISSION_LEVEL
     ),
+    webSessionAgyAuthMode: value?.webSessionAgyAuthMode === 'api_key' ? 'api_key' : 'account',
+    webSessionAgyApiKey: value?.webSessionAgyApiKey?.trim() ?? '',
+    webSessionAgyDefaultModel: sanitizeAgentDefaultModel(value?.webSessionAgyDefaultModel),
+    webSessionAgyDefaultReasoningEffort: normalizeConfiguredCodexReasoningEffort(
+      value?.webSessionAgyDefaultReasoningEffort ?? DEFAULT_WEB_SESSION_CODEX_REASONING_EFFORT
+    ),
+    webSessionAgyDefaultPermissionLevel: normalizeConfiguredCodexPermissionLevel(
+      value?.webSessionAgyDefaultPermissionLevel ?? DEFAULT_WEB_SESSION_CODEX_PERMISSION_LEVEL
+    ),
     webSessionAutoRetryDefaults: sanitizeAutoRetryDefaultsConfig(
       value?.webSessionAutoRetryDefaults
     ),

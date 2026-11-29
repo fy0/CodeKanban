@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -50,18 +51,22 @@ type codexModelCatalogCache = runtimeCapabilityCache[[]CodexModelInfo]
 type devinModelCatalogCache = runtimeCapabilityCache[[]DevinModelInfo]
 
 type codexContextWindowResolver struct {
-	mu          sync.RWMutex
-	cache       codexContextWindowCache
-	bins        codexBinaryCapabilityCache
-	models      codexModelCatalogCache
-	devinModels devinModelCatalogCache
+	mu              sync.RWMutex
+	cache           codexContextWindowCache
+	bins            codexBinaryCapabilityCache
+	models          codexModelCatalogCache
+	devinModels     devinModelCatalogCache
+	agyCapabilities runtimeCapabilityCache[agyBinaryCapabilities]
+	agyModels       runtimeCapabilityCache[agyModelCatalog]
 }
 
 type runtimeCapabilityProbeHooks struct {
-	codexBinary func() (WebSessionRuntimeConfig, error)
-	codexModels func() ([]CodexModelInfo, error)
-	pi          func() (piRuntimeProbeResult, error)
-	devinModels func() ([]DevinModelInfo, error)
+	codexBinary     func() (WebSessionRuntimeConfig, error)
+	codexModels     func() ([]CodexModelInfo, error)
+	pi              func() (piRuntimeProbeResult, error)
+	devinModels     func() ([]DevinModelInfo, error)
+	agyCapabilities func() (agyBinaryCapabilities, error)
+	agyModels       func() (agyModelCatalog, error)
 }
 
 type CodexModelInfo struct {
@@ -134,6 +139,7 @@ type WebSessionRuntimeConfig struct {
 	Source                  ContextWindowSource       `json:"source"`
 	Models                  []CodexModelInfo          `json:"models"`
 	DevinModels             []DevinModelInfo          `json:"devinModels"`
+	AgyModels               []AgyModelInfo            `json:"agyModels"`
 	PiModels                []PiModelInfo             `json:"piModels"`
 	CCRModels               []CCRModelInfo            `json:"ccrModels"`
 	HasCodex                bool                      `json:"hasCodex"`
@@ -144,6 +150,10 @@ type WebSessionRuntimeConfig struct {
 	HasDevin                bool                      `json:"hasDevin"`
 	DevinVersion            *string                   `json:"devinVersion,omitempty"`
 	SupportsDevinWebSession bool                      `json:"supportsDevinWebSession"`
+	HasAgy                  bool                      `json:"hasAgy"`
+	AgyVersion              *string                   `json:"agyVersion,omitempty"`
+	SupportsAgyWebSession   bool                      `json:"supportsAgyWebSession"`
+	AgyAuthRequired         bool                      `json:"agyAuthRequired"`
 	// SupportsDevinSessionFork reports whether the installed Devin CLI's ACP
 	// agent advertises the private revert extension that backs session forks.
 	SupportsDevinSessionFork bool `json:"supportsDevinSessionFork"`
@@ -230,7 +240,7 @@ func decorateSessionSummaryWithContext(summary *SessionSummary, config codexSess
 		summary.ContextWindowSource = ContextWindowSourceUnavailable
 		return
 	}
-	if normalizeAgent(summary.Agent) == AgentPi {
+	if agent := normalizeAgent(summary.Agent); agent == AgentPi || agent == AgentAgy {
 		if summary.ContextWindowTokens != nil &&
 			*summary.ContextWindowTokens > 0 &&
 			summary.ContextWindowSource == ContextWindowSourceSessionUsage {
@@ -281,6 +291,7 @@ func defaultCodexRuntimeConfig() WebSessionRuntimeConfig {
 	config := WebSessionRuntimeConfig{
 		Source:                 ContextWindowSourceUnavailable,
 		Models:                 []CodexModelInfo{},
+		AgyModels:              []AgyModelInfo{},
 		PiModels:               []PiModelInfo{},
 		CCRModels:              []CCRModelInfo{},
 		HasCodex:               false,
@@ -441,6 +452,15 @@ func runtimeAgentCapabilities(config WebSessionRuntimeConfig) map[Agent]AgentCap
 			SupportsSubAgentRegistry: config.SupportsDevinWebSession && config.SupportsDevinSubAgents,
 			PermissionModes:          availablePermissionModes(true, true, false),
 		},
+		AgentAgy: {
+			Installed:          config.HasAgy,
+			Version:            config.AgyVersion,
+			SupportsWebSession: config.SupportsAgyWebSession,
+			SupportsImages:     true,
+			SupportsSteer:      true,
+			SupportsFollowUp:   true,
+			PermissionModes:    availablePermissionModes(true, true, false),
+		},
 	}
 }
 
@@ -449,7 +469,8 @@ func (m *Manager) GetWebSessionRuntimeConfig() WebSessionRuntimeConfig {
 }
 
 func (m *Manager) getWebSessionRuntimeConfig(force bool) WebSessionRuntimeConfig {
-	return m.applyPiRuntimeCapabilitiesWithRefresh(m.getCodexRuntimeConfig(force), force)
+	config, _ := m.applyAgyCapabilities(m.getCodexRuntimeConfig(force), force, false)
+	return m.applyPiRuntimeCapabilitiesWithRefresh(config, force)
 }
 
 func (m *Manager) SupportsPiSessionTree() bool {
@@ -477,6 +498,10 @@ func (m *Manager) getWebSessionRuntimeConfigWithModels(force bool) WebSessionRun
 	} else {
 		config.DevinModels = []DevinModelInfo{}
 	}
+	if config.HasAgy {
+		catalog := m.codexContextWindow.agyModels.get(force, agyModelCachePolicy, cloneAgyModelCatalog, m.loadAgyModelCatalog)
+		config.AgyModels, config.AgyAuthRequired = catalog.models, catalog.authRequired
+	}
 	if m.ccrRuntimeAvailable() {
 		config.CCRModels = m.getCCRModelCatalog(force)
 	}
@@ -487,6 +512,8 @@ func (m *Manager) getWebSessionRuntimeConfigWithModelsBackground() WebSessionRun
 	config := m.loadCodexContextConfig(false)
 	var binaryRefreshing bool
 	config, binaryRefreshing = m.applyBinaryCapabilitiesBackground(config)
+	var agyRefreshing bool
+	config, agyRefreshing = m.applyAgyCapabilities(config, false, true)
 	var piRefreshing bool
 	config, piRefreshing = m.applyPiRuntimeCapabilitiesBackground(config)
 	modelsRefreshing := false
@@ -507,7 +534,13 @@ func (m *Manager) getWebSessionRuntimeConfigWithModelsBackground() WebSessionRun
 	} else if config.CCRModels == nil {
 		config.CCRModels = []CCRModelInfo{}
 	}
-	config.CapabilitiesRefreshing = binaryRefreshing || piRefreshing || modelsRefreshing || ccrModelsRefreshing || devinModelsRefreshing
+	agyModelsRefreshing := false
+	if config.HasAgy {
+		var catalog agyModelCatalog
+		catalog, agyModelsRefreshing = m.codexContextWindow.agyModels.getBackground(agyModelCachePolicy, cloneAgyModelCatalog, m.loadAgyModelCatalog)
+		config.AgyModels, config.AgyAuthRequired = catalog.models, catalog.authRequired
+	}
+	config.CapabilitiesRefreshing = binaryRefreshing || piRefreshing || modelsRefreshing || ccrModelsRefreshing || devinModelsRefreshing || agyRefreshing || agyModelsRefreshing
 	config.Agents = runtimeAgentCapabilities(config)
 	return config
 }
@@ -994,6 +1027,89 @@ func detectDevinVersion(command string) *string {
 	}
 	version := strings.TrimSpace(match)
 	return &version
+}
+
+type agyBinaryCapabilities struct {
+	installed bool
+	version   *string
+}
+
+type agyModelCatalog struct {
+	models       []AgyModelInfo
+	authRequired bool
+}
+
+const agyProbeRetryTTL = 15 * time.Second
+
+var agyModelCachePolicy = runtimeCapabilityCachePolicy{
+	successTTL: devinModelCatalogCacheTTL, failureBackoff: agyProbeRetryTTL, maxBackoff: agyProbeRetryTTL,
+}
+
+func agyModelCatalogTTL(catalog agyModelCatalog) time.Duration {
+	if catalog.authRequired {
+		return agyProbeRetryTTL
+	}
+	return agyModelCachePolicy.successTTL
+}
+
+func cloneAgyModelCatalog(catalog agyModelCatalog) agyModelCatalog {
+	models := make([]AgyModelInfo, len(catalog.models))
+	copy(models, catalog.models)
+	for index := range models {
+		models[index].SupportedReasoningEfforts = slices.Clone(models[index].SupportedReasoningEfforts)
+	}
+	catalog.models = models
+	return catalog
+}
+
+func (m *Manager) loadAgyModelCatalog() (agyModelCatalog, error) {
+	if m.runtimeCapabilityProbes.agyModels != nil {
+		return m.runtimeCapabilityProbes.agyModels()
+	}
+	models, authRequired, err := m.probeAgyModelCatalog()
+	return agyModelCatalog{models: models, authRequired: authRequired}, err
+}
+
+func (m *Manager) applyAgyCapabilities(config WebSessionRuntimeConfig, force, background bool) (WebSessionRuntimeConfig, bool) {
+	if m == nil {
+		return config, false
+	}
+	cache := &m.codexContextWindow.agyCapabilities
+	policy := runtimeCapabilityCachePolicy{successTTL: codexBinaryCapabilityCacheTTL, failureBackoff: agyProbeRetryTTL, maxBackoff: agyProbeRetryTTL}
+	clone := func(capabilities agyBinaryCapabilities) agyBinaryCapabilities {
+		if capabilities.version != nil {
+			capabilities.version = ptr(*capabilities.version)
+		}
+		return capabilities
+	}
+	probe := func() (agyBinaryCapabilities, error) {
+		if m.runtimeCapabilityProbes.agyCapabilities != nil {
+			return m.runtimeCapabilityProbes.agyCapabilities()
+		}
+		result := agyBinaryCapabilities{installed: hasExecutable(m.cfg.AgyPath)}
+		if result.installed {
+			result.version = detectAgyVersion(m.cfg.AgyPath)
+			if result.version == nil {
+				return result, errors.New("failed to detect Antigravity version")
+			}
+		}
+		return result, nil
+	}
+	var capabilities agyBinaryCapabilities
+	var refreshing bool
+	if background {
+		capabilities, refreshing = cache.getBackground(policy, clone, probe)
+	} else {
+		capabilities = cache.get(force, policy, clone, probe)
+	}
+	config.HasAgy = capabilities.installed
+	config.SupportsAgyWebSession = capabilities.installed
+	config.AgyVersion = capabilities.version
+	return config, refreshing
+}
+
+func detectAgyVersion(command string) *string {
+	return detectCodexVersion(command)
 }
 
 func splitCommandParts(command string) []string {

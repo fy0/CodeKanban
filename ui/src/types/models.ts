@@ -284,6 +284,11 @@ export interface DeveloperConfig {
   webSessionDevinDefaultModel: string;
   webSessionDevinDefaultReasoningEffort: WebSessionAgentDefaultReasoningEffort;
   webSessionDevinDefaultPermissionLevel: WebSessionAgentDefaultPermissionLevel;
+  webSessionAgyAuthMode: WebSessionAgyAuthMode;
+  webSessionAgyApiKey: string;
+  webSessionAgyDefaultModel: string;
+  webSessionAgyDefaultReasoningEffort: WebSessionAgentDefaultReasoningEffort;
+  webSessionAgyDefaultPermissionLevel: WebSessionAgentDefaultPermissionLevel;
   webSessionAutoRetryDefaults: WebSessionAutoRetryDefaultsConfig;
   webSessionActiveCallTimeout: WebSessionActiveCallTimeoutConfig;
 }
@@ -472,7 +477,9 @@ export interface WebSessionGoal {
   updatedAt: string;
 }
 
-export type WebSessionAgent = 'claude' | 'codex' | 'pi' | 'devin';
+export type WebSessionAgent = 'claude' | 'codex' | 'pi' | 'devin' | 'agy';
+
+export type WebSessionAgyAuthMode = 'account' | 'api_key';
 
 export interface WebSessionAgentPermissionModeCapability {
   id: 'unrestricted' | 'approval' | 'sandbox' | string;
@@ -523,6 +530,17 @@ export interface WebSessionDevinModelInfo {
   supportsImages?: boolean;
 }
 
+export interface WebSessionAgyModelInfo {
+  model: string;
+  displayName: string;
+  description?: string;
+  defaultReasoningEffort?: WebSessionReasoningEffort;
+  supportedReasoningEfforts?: WebSessionReasoningEffort[];
+  effortAdjustable?: boolean;
+  maxContextTokens?: number;
+  supportsImages?: boolean;
+}
+
 export interface WebSessionCCRModelInfo {
   model: string;
   provider: string;
@@ -538,6 +556,7 @@ export interface WebSessionRuntimeConfig {
   source: WebSessionContextWindowSource;
   models: WebSessionCodexModelInfo[];
   devinModels?: WebSessionDevinModelInfo[];
+  agyModels?: WebSessionAgyModelInfo[];
   piModels?: WebSessionPiModelInfo[];
   ccrModels?: WebSessionCCRModelInfo[];
   hasCodex: boolean;
@@ -545,6 +564,10 @@ export interface WebSessionRuntimeConfig {
   hasDevin?: boolean;
   codexVersion?: string | null;
   devinVersion?: string | null;
+  hasAgy?: boolean;
+  agyVersion?: string | null;
+  supportsAgyWebSession?: boolean;
+  agyAuthRequired?: boolean;
   hasPi?: boolean;
   piVersion?: string | null;
   supportsPiWebSession?: boolean;
@@ -583,7 +606,7 @@ export interface WebSessionSummary {
   orderIndex: number;
   agent: WebSessionAgent;
   claudeRuntime?: 'claude' | 'ccr';
-  backend?: 'legacy_exec' | 'codex_app_server' | 'pi_rpc' | 'devin_acp';
+  backend?: 'legacy_exec' | 'codex_app_server' | 'pi_rpc' | 'devin_acp' | 'agy_acp';
   title: string;
   model: string;
   reasoningEffort: WebSessionReasoningEffort;

@@ -1,6 +1,7 @@
 import type {
   WebSessionAgent,
   WebSessionAgentDefaultPermissionLevel,
+  WebSessionAgyModelInfo,
   WebSessionCCRModelInfo,
   WebSessionCodexDefaultReasoningEffort,
   WebSessionCodexModelInfo,
@@ -950,11 +951,47 @@ export function resolveCodexReasoningEfforts(
     : GENERIC_CODEX_REASONING_EFFORTS.filter(effort => effort !== 'default');
 }
 
+export function resolveAgyModelOptions(models: WebSessionAgyModelInfo[] = []): WebSessionModelOption[] {
+  return models.map(model => {
+    const label = model.displayName || model.model;
+    return {
+      label,
+      value: model.model,
+      menuLabel: label,
+      modelDescription: model.description,
+      detail: {
+        title: label,
+        description: model.description,
+        contextTokens: model.maxContextTokens || undefined,
+        efforts: model.supportedReasoningEfforts,
+      },
+    };
+  });
+}
+
+export function resolveAgyReasoningEfforts(
+  models: WebSessionAgyModelInfo[],
+  selectedModel: string
+): WebSessionReasoningEffort[] {
+  const model = models.find(entry => entry.model === selectedModel);
+  if (model?.effortAdjustable === false) {
+    return ['default'];
+  }
+  if (model?.supportedReasoningEfforts?.length) {
+    return [
+      'default',
+      ...new Set(model.supportedReasoningEfforts.filter(effort => effort !== 'default')),
+    ];
+  }
+  return ['default', 'low', 'medium', 'high', 'xhigh', 'max'];
+}
+
 export const BUILTIN_DEFAULT_MODELS: Record<WebSessionAgentOption, string> = {
   claude: 'opus',
   codex: EFFECTIVE_DEFAULT_WEB_SESSION_CODEX_MODEL,
   pi: '',
   devin: 'swe-2-high',
+  agy: '',
 };
 
 export const BUILTIN_DEFAULT_REASONING_EFFORTS: Record<
@@ -965,6 +1002,7 @@ export const BUILTIN_DEFAULT_REASONING_EFFORTS: Record<
   codex: EFFECTIVE_DEFAULT_WEB_SESSION_CODEX_REASONING_EFFORT,
   pi: 'default',
   devin: 'high',
+  agy: 'default',
 };
 
 export function defaultModelForAgent(
@@ -993,7 +1031,7 @@ export function defaultPermissionLevelForAgent(
   agent: WebSessionAgentOption,
   configuredPermission: WebSessionAgentDefaultPermissionLevel = DEFAULT_WEB_SESSION_CODEX_PERMISSION_LEVEL
 ): 'default' | 'elevated' | 'yolo' {
-  if (agent !== 'codex' && agent !== 'devin') {
+  if (agent !== 'codex' && agent !== 'devin' && agent !== 'agy') {
     return 'elevated';
   }
   if (configuredPermission === 'standard') {

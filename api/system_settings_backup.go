@@ -181,7 +181,7 @@ func addPayloadSections(result *utils.SettingsBackupPreviewResult, backup utils.
 		if server.Developer != nil {
 			result.Sections = append(result.Sections, utils.SettingsBackupPreviewSection{
 				Key: "server.developer", Label: "Developer config", Action: "replace", Target: "server",
-				ChangedKeys: []string{"enableTerminalScrollback", "enableTerminalStateSnapshot", "webSessionCodexClientName", "webSessionCodexClientTitle", "webSessionCodexClientVersion", "webSessionCodexDefaultModel", "webSessionCodexDefaultReasoningEffort", "webSessionCodexDefaultPermissionLevel", "webSessionCodexDefaultSyncMode", "webSessionClaudeDefaultModel", "webSessionClaudeDefaultReasoningEffort", "webSessionClaudeDefaultRuntime", "webSessionPiDefaultModel", "webSessionPiDefaultReasoningEffort", "webSessionDevinDefaultModel", "webSessionDevinDefaultReasoningEffort", "webSessionDevinDefaultPermissionLevel", "webSessionAutoRetryDefaults", "webSessionActiveCallTimeout"},
+				ChangedKeys: []string{"enableTerminalScrollback", "enableTerminalStateSnapshot", "webSessionCodexClientName", "webSessionCodexClientTitle", "webSessionCodexClientVersion", "webSessionCodexDefaultModel", "webSessionCodexDefaultReasoningEffort", "webSessionCodexDefaultPermissionLevel", "webSessionCodexDefaultSyncMode", "webSessionClaudeDefaultModel", "webSessionClaudeDefaultReasoningEffort", "webSessionClaudeDefaultRuntime", "webSessionPiDefaultModel", "webSessionPiDefaultReasoningEffort", "webSessionDevinDefaultModel", "webSessionDevinDefaultReasoningEffort", "webSessionDevinDefaultPermissionLevel", "webSessionAgyAuthMode", "webSessionAgyDefaultModel", "webSessionAgyDefaultReasoningEffort", "webSessionAgyDefaultPermissionLevel", "webSessionAutoRetryDefaults", "webSessionActiveCallTimeout"},
 			})
 		}
 		if server.PageTitle != nil {
@@ -376,7 +376,11 @@ func applySettingsBackup(
 	}
 	if err := updateConfig(cfg, func(c *utils.AppConfig) {
 		if server.Developer != nil {
-			c.Developer = *server.Developer
+			developer := *server.Developer
+			if developer.WebSessionAgyApiKey == "" {
+				developer.WebSessionAgyApiKey = c.Developer.WebSessionAgyApiKey
+			}
+			c.Developer = developer
 		}
 		if server.PageTitle != nil {
 			c.UI.PageTitle = *server.PageTitle

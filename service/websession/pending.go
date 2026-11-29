@@ -201,6 +201,10 @@ func isCodexSteerSession(record tables.WebSessionTable) bool {
 		effectiveSessionBackend(record) == SessionBackendCodexAppServer
 }
 
+func isAgySteerSession(record tables.WebSessionTable) bool {
+	return normalizeAgent(Agent(record.Agent)) == AgentAgy && effectiveSessionBackend(record) == SessionBackendAgyACP
+}
+
 func isPiNativePendingSession(record tables.WebSessionTable) bool {
 	return normalizeAgent(Agent(record.Agent)) == AgentPi &&
 		effectiveSessionBackend(record) == SessionBackendPiRPC
@@ -1167,6 +1171,34 @@ func (m *Manager) runPendingProcessor(sessionID string) {
 				}
 				continue
 			}
+			if normalizeAgent(run.agent) == AgentAgy && run.backend == SessionBackendAgyACP && next.Mode == PendingInputModeRedirect {
+				if run.hasPendingServerRequest() {
+					m.setPendingInputTimer(sessionID, time.Now().Add(pendingSteerBlockedRecheck))
+					return
+				}
+				pending, claimed := m.claimPendingInput(sessionID, next.ID, next.Mode, time.Now())
+				if !claimed {
+					continue
+				}
+				m.cancelPendingInputTimer(sessionID)
+				m.broadcastPendingInputs(sessionID)
+				handled, err := m.steerActiveAgyTurn(ctx, run, pending)
+				if handled {
+					continue
+				}
+				if err != nil {
+					pending = failedPendingInput(pending, "agy_steer", err)
+				}
+				m.prependPendingInput(sessionID, pending)
+				m.broadcastPendingInputs(sessionID)
+				if err == nil {
+					if !m.hasActiveRun(sessionID) {
+						continue
+					}
+					m.setPendingInputTimer(sessionID, time.Now().Add(pendingSteerBlockedRecheck))
+				}
+				return
+			}
 			if next.Mode != PendingInputModeRedirect || normalizeAgent(run.agent) != AgentCodex ||
 				run.backend != SessionBackendCodexAppServer {
 				return
@@ -1321,7 +1353,7 @@ func (m *Manager) maybeInterruptForRedirect(sessionID string) {
 		return
 	}
 	record, err := m.GetSession(context.Background(), sessionID)
-	if err == nil && (isCodexSteerSession(record) || isPiNativePendingSession(record)) {
+	if err == nil && (isCodexSteerSession(record) || isAgySteerSession(record) || isPiNativePendingSession(record)) {
 		m.triggerPendingProcessing(sessionID)
 		return
 	}

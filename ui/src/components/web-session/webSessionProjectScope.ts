@@ -66,7 +66,9 @@ export function resolveWebSessionDraftProjectPresentation(input: {
         ? 'Pi'
         : input.agent === 'devin'
           ? 'Devin'
-          : 'Codex';
+          : input.agent === 'agy'
+            ? 'Antigravity'
+            : 'Codex';
   const requestedWorktreeId = normalizeText(input.worktreeId);
   const worktree = requestedWorktreeId
     ? (input.worktrees ?? []).find(

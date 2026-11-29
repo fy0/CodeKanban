@@ -70,6 +70,49 @@ describe('web session agent capabilities', () => {
     expect(isPiRuntimeCapabilityPending(true, config)).toBe(false);
   });
 
+  it('prefers explicit AGY capabilities and falls back to legacy AGY fields', () => {
+    const config = legacyRuntimeConfig();
+    const features = {
+      supportsImages: true,
+      supportsSteer: true,
+      supportsFollowUp: true,
+      supportsCompaction: false,
+    };
+    config.hasAgy = false;
+    config.agyVersion = 'legacy-agy';
+    config.supportsAgyWebSession = false;
+    config.agents = {
+      agy: {
+        ...features,
+        installed: true,
+        version: 'mapped-agy',
+        supportsWebSession: true,
+        supportsTree: false,
+        supportsGoal: false,
+        supportsSubAgentRegistry: false,
+        permissionModes: [],
+      },
+    };
+    expect(resolveWebSessionAgentCapability(config, 'agy')).toMatchObject({
+      ...features,
+      installed: true,
+      version: 'mapped-agy',
+      supportsWebSession: true,
+    });
+
+    delete config.agents.agy;
+    expect(resolveWebSessionAgentCapability(config, 'agy').installed).toBe(false);
+    config.hasAgy = true;
+    expect(resolveWebSessionAgentCapability(config, 'agy').supportsWebSession).toBe(false);
+    config.supportsAgyWebSession = true;
+    expect(resolveWebSessionAgentCapability(config, 'agy')).toMatchObject({
+      ...features,
+      installed: true,
+      version: 'legacy-agy',
+      supportsWebSession: true,
+    });
+  });
+
   it('keeps old services compatible through legacy top-level fields', () => {
     const config = legacyRuntimeConfig();
     expect(resolveWebSessionAgentCapability(config, 'codex')).toMatchObject({

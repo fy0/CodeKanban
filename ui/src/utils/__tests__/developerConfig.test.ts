@@ -115,4 +115,39 @@ describe('developer config defaults', () => {
     expect(config.webSessionCodexClientTitle).toBe('');
     expect(config.webSessionCodexClientVersion).toBe('');
   });
+
+  it('defaults and normalizes AGY developer settings', () => {
+    const defaults = {
+      webSessionAgyAuthMode: 'account',
+      webSessionAgyApiKey: '',
+      webSessionAgyDefaultModel: 'default',
+      webSessionAgyDefaultReasoningEffort: 'default',
+      webSessionAgyDefaultPermissionLevel: 'default',
+    };
+    expect(sanitizeDeveloperConfig()).toMatchObject(defaults);
+    expect(
+      sanitizeDeveloperConfig({
+        webSessionAgyAuthMode: 'api_key',
+        webSessionAgyApiKey: '  local-test-key  ',
+        webSessionAgyDefaultModel: '  gemini-4-neon  ',
+        webSessionAgyDefaultReasoningEffort: '  HIGH  ' as never,
+        webSessionAgyDefaultPermissionLevel: '  YOLO  ' as never,
+      })
+    ).toMatchObject({
+      webSessionAgyAuthMode: 'api_key',
+      webSessionAgyApiKey: 'local-test-key',
+      webSessionAgyDefaultModel: 'gemini-4-neon',
+      webSessionAgyDefaultReasoningEffort: 'high',
+      webSessionAgyDefaultPermissionLevel: 'yolo',
+    });
+    expect(
+      sanitizeDeveloperConfig({
+        webSessionAgyAuthMode: 'invalid' as never,
+        webSessionAgyApiKey: '   ',
+        webSessionAgyDefaultModel: '   ',
+        webSessionAgyDefaultReasoningEffort: 'invalid' as never,
+        webSessionAgyDefaultPermissionLevel: 'invalid' as never,
+      })
+    ).toMatchObject(defaults);
+  });
 });

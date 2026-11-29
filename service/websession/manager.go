@@ -115,6 +115,9 @@ type Config struct {
 	CodexPath                   string
 	PiPath                      string
 	DevinPath                   string
+	AgyPath                     string
+	AgyAuthConfig               func() (mode string, apiKey string)
+	ClientVersion               string
 	PiRuntimeIdleTTL            time.Duration
 	DefaultAgentModel           func(agent Agent) string
 	DefaultClaudeRuntime        func() string
@@ -544,6 +547,9 @@ func NewManager(cfg Config, logger *zap.Logger) (*Manager, error) {
 	if cfg.PiPath == "" {
 		cfg.PiPath = getenvDefault("PI_PATH", "pi")
 	}
+	if cfg.AgyPath == "" {
+		cfg.AgyPath = getenvDefault("AGY_PATH", "agy")
+	}
 	if cfg.DevinPath == "" {
 		cfg.DevinPath = getenvDefault("DEVIN_PATH", "devin")
 	}
@@ -590,6 +596,7 @@ func NewManager(cfg Config, logger *zap.Logger) (*Manager, error) {
 		textDeltaFlushWindow:        defaultTextDeltaFlushWindow,
 	}
 	manager.loadCodexContextConfig(false)
+	manager.codexContextWindow.agyModels.ttlForValue = agyModelCatalogTTL
 	if err := manager.migrateLegacySessionModes(context.Background()); err != nil {
 		return nil, err
 	}
@@ -671,7 +678,7 @@ var autoRetryRateLimitFailureKeywords = []string{
 func shouldAutoRetryFailure(scope AutoRetryScope, code string, message string) bool {
 	normalizedScope := normalizeAutoRetryScope(scope)
 	normalizedCode := normalizeCodexErrorInfo(code)
-	if normalizedCode == codexCyberPolicyErrorCode || isCodexCyberPolicyMessage(message) {
+	if normalizedCode == agyAuthErrorCode || normalizedCode == codexCyberPolicyErrorCode || isCodexCyberPolicyMessage(message) {
 		return false
 	}
 	if isCodexModelCapacityError(normalizedCode, message) {
@@ -2371,10 +2378,10 @@ func (m *Manager) pendingApprovalSnapshot(record tables.WebSessionTable) *Pendin
 		return nil
 	}
 	request, ok := run.pendingApprovalRequest()
-	if !ok || request.Kind == pendingServerRequestPlanApproval {
+	if !ok || (request.Kind == pendingServerRequestPlanApproval && run.backend != SessionBackendAgyACP) {
 		return nil
 	}
-	if request.PiRuntime == nil && run.codexAppServer() == nil && run.devinACP() == nil {
+	if request.PiRuntime == nil && run.codexAppServer() == nil && run.acpClient() == nil {
 		return nil
 	}
 	actionable := len(request.RawID) > 0
@@ -2505,7 +2512,7 @@ func (m *Manager) UpdateWorkflowMode(
 		"updated_at":    time.Now(),
 	})
 	if err == nil {
-		m.syncDevinSessionMode(ctx, sessionID)
+		m.syncACPSessionMode(ctx, sessionID)
 	}
 	return summary, err
 }
@@ -2750,7 +2757,7 @@ func (m *Manager) UpdatePermissionLevel(
 		"updated_at":       time.Now(),
 	})
 	if err == nil {
-		m.syncDevinSessionMode(ctx, sessionID)
+		m.syncACPSessionMode(ctx, sessionID)
 	}
 	return summary, err
 }
@@ -3335,6 +3342,9 @@ func (m *Manager) AbortSession(sessionID string) error {
 	m.mu.RUnlock()
 	if !ok {
 		return nil
+	}
+	if run.backend == SessionBackendAgyACP {
+		run.cancelAgyTurn()
 	}
 	forceTerminateRun(run, true)
 	return nil
@@ -4679,7 +4689,7 @@ func (m *Manager) sendMessageInternal(
 	}
 	updates = applyAssistantStateUpdates(updates, AssistantStateWorking, now)
 	titleChanged := false
-	if options.updateAutoTitle && record.TitleAuto {
+	if options.updateAutoTitle && record.TitleAuto && normalizeAgent(Agent(record.Agent)) != AgentAgy {
 		if autoTitle := deriveAutoTitleFromMessage(text); autoTitle != "" {
 			updates["title_auto"] = false
 			if strings.TrimSpace(record.Title) != autoTitle {
@@ -4888,6 +4898,10 @@ func (m *Manager) runSession(ctx context.Context, run *activeRun, session tables
 
 	if run.backend == SessionBackendCodexAppServer && normalizeAgent(Agent(session.Agent)) == AgentCodex {
 		m.runCodexAppServerSession(ctx, run, session, text, attachments)
+		return
+	}
+	if run.backend == SessionBackendAgyACP && normalizeAgent(Agent(session.Agent)) == AgentAgy {
+		m.runAgyACPSession(ctx, run, session, text, attachments)
 		return
 	}
 	if run.backend == SessionBackendDevinACP && normalizeAgent(Agent(session.Agent)) == AgentDevin {
@@ -5179,7 +5193,11 @@ func (m *Manager) runClaudeResumeSession(ctx context.Context, run *activeRun, se
 }
 
 func (m *Manager) handleRunFailure(sessionID string, session tables.WebSessionTable, run *activeRun, err error) {
-	m.handleRunFailureWithCode(sessionID, session, run, "", err)
+	code := ""
+	if normalizeAgent(Agent(session.Agent)) == AgentAgy && isAgyAuthError(err) {
+		code = agyAuthErrorCode
+	}
+	m.handleRunFailureWithCode(sessionID, session, run, code, err)
 }
 
 func (m *Manager) finishAbortedRun(sessionID string, session tables.WebSessionTable, run *activeRun) {
@@ -5252,7 +5270,7 @@ func (m *Manager) handleRunFailureWithCode(
 	}
 	run.setObservationFailure(code)
 	now := time.Now()
-	if agent := normalizeAgent(Agent(session.Agent)); agent == AgentCodex || agent == AgentDevin {
+	if agent := normalizeAgent(Agent(session.Agent)); agent == AgentCodex || agent == AgentDevin || agent == AgentAgy {
 		_ = m.finalizeLatestTurnUsage(context.Background(), sessionID)
 	}
 	_, _ = m.appendAndBroadcast(context.Background(), sessionID, session, Event{
@@ -6804,8 +6822,14 @@ func (m *Manager) respondToApproval(sessionID, action string) error {
 	}
 
 	if pending, ok := run.pendingApprovalRequest(); ok {
-		if run.backend == SessionBackendDevinACP && run.devinACP() != nil {
-			if err := run.devinACP().respond(pending.RawID, devinPermissionResponsePayload(action, pending, record)); err != nil {
+		if app := run.acpClient(); app != nil && (run.backend == SessionBackendDevinACP || run.backend == SessionBackendAgyACP) {
+			var payload any
+			if run.backend == SessionBackendAgyACP {
+				payload = agyPermissionResponse(action, pending.Permissions)
+			} else {
+				payload = devinPermissionResponsePayload(action, pending, record)
+			}
+			if err := app.respond(pending.RawID, payload); err != nil {
 				return err
 			}
 			run.clearPendingServerRequest()
@@ -6816,7 +6840,7 @@ func (m *Manager) respondToApproval(sessionID, action string) error {
 					// Approving exit-plan switches the agent into
 					// accept-edits/bypass; keep the workflow mode in sync.
 					if _, err := m.UpdateWorkflowMode(context.Background(), sessionID, WorkflowModeDefault); err != nil && m.logger != nil {
-						m.logger.Warn("failed to sync workflow mode after Devin plan approval",
+						m.logger.Warn("failed to sync workflow mode after "+defaultTitle(Agent(record.Agent), "")+" plan approval",
 							zap.String("sessionId", sessionID), zap.Error(err))
 					}
 				}
@@ -6826,7 +6850,7 @@ func (m *Manager) respondToApproval(sessionID, action string) error {
 				return err
 			}
 			now := time.Now()
-			_, _ = m.appendAndBroadcast(context.Background(), sessionID, record, Event{ID: utils.NewID(), Type: "approval_res", RunID: run.runID, ParentID: run.assistantMessageID, Timestamp: now, Payload: map[string]any{"iid": pending.ItemID, "act": action, "prompt": pending.Prompt, "command": pending.Command}})
+			_, _ = m.appendAndBroadcast(context.Background(), sessionID, record, Event{ID: utils.NewID(), Type: "approval_res", RunID: run.runID, ParentID: run.assistantMessageIDSnapshot(), Timestamp: now, Payload: map[string]any{"iid": pending.ItemID, "act": action, "prompt": pending.Prompt, "command": pending.Command}})
 			_ = m.updateRuntimeState(context.Background(), sessionID, applyAssistantStateUpdates(map[string]any{"updated_at": now}, AssistantStateWorking, now))
 			m.broadcastSessionSummary(context.Background(), sessionID)
 			return nil
@@ -7017,14 +7041,28 @@ func (m *Manager) respondToUserInput(sessionID, itemID string, answers map[strin
 	if strings.TrimSpace(itemID) == "" || strings.TrimSpace(pending.ItemID) != strings.TrimSpace(itemID) {
 		return fmt.Errorf("user input request does not match the active prompt")
 	}
-	app := run.codexAppServer()
-	if app == nil {
-		return fmt.Errorf("session input channel is unavailable")
+	if run.backend == SessionBackendAgyACP {
+		app := run.acpClient()
+		if app == nil {
+			return fmt.Errorf("session input channel is unavailable")
+		}
+		payload, err := agyElicitationResponse(pending.Permissions, answers)
+		if err != nil {
+			return err
+		}
+		if err := app.respond(pending.RawID, payload); err != nil {
+			return err
+		}
+	} else {
+		app := run.codexAppServer()
+		if app == nil {
+			return fmt.Errorf("session input channel is unavailable")
+		}
+		if err := app.respond(pending.RawID, userInputResponsePayload(answers)); err != nil {
+			return err
+		}
+		run.markUserInputResponsePending()
 	}
-	if err := app.respond(pending.RawID, userInputResponsePayload(answers)); err != nil {
-		return err
-	}
-	run.markUserInputResponsePending()
 	run.clearPendingServerRequest()
 	m.resumeActiveCallTimeout(run)
 
@@ -7749,6 +7787,8 @@ func defaultTitle(agent Agent, projectName string) string {
 		prefix = "Pi"
 	case AgentDevin:
 		prefix = "Devin"
+	case AgentAgy:
+		prefix = "Antigravity"
 	}
 	if strings.TrimSpace(projectName) == "" {
 		return prefix
@@ -7852,7 +7892,7 @@ func (m *Manager) resolveSessionPermissionLevel(
 		return normalizePermissionLevel(provided)
 	}
 	normalizedAgent := normalizeAgent(agent)
-	if normalizedAgent != AgentCodex && normalizedAgent != AgentDevin {
+	if normalizedAgent != AgentCodex && normalizedAgent != AgentDevin && normalizedAgent != AgentAgy {
 		return normalizePermissionLevel(provided)
 	}
 	configured := utils.WebSessionCodexDefaultSetting
@@ -7881,6 +7921,8 @@ func defaultSessionBackend(agent Agent) SessionBackend {
 		return SessionBackendPiRPC
 	case AgentDevin:
 		return SessionBackendDevinACP
+	case AgentAgy:
+		return SessionBackendAgyACP
 	default:
 		return SessionBackendLegacyExec
 	}
@@ -7901,8 +7943,12 @@ func normalizeSessionBackend(backend SessionBackend, agent Agent) SessionBackend
 		if normalizedAgent == AgentDevin {
 			return SessionBackendDevinACP
 		}
+	case string(SessionBackendAgyACP):
+		if normalizedAgent == AgentAgy {
+			return SessionBackendAgyACP
+		}
 	case string(SessionBackendLegacyExec):
-		if normalizedAgent != AgentPi {
+		if normalizedAgent != AgentPi && normalizedAgent != AgentAgy {
 			return SessionBackendLegacyExec
 		}
 	}
@@ -7916,10 +7962,10 @@ func normalizeAgent(agent Agent) Agent {
 func validateAgent(agent Agent) (Agent, error) {
 	normalized := normalizeAgent(agent)
 	switch normalized {
-	case AgentClaude, AgentCodex, AgentPi, AgentDevin:
+	case AgentClaude, AgentCodex, AgentPi, AgentDevin, AgentAgy:
 		return normalized, nil
 	default:
-		return "", fmt.Errorf("invalid agent %q: expected claude, codex, pi, or devin", strings.TrimSpace(string(agent)))
+		return "", fmt.Errorf("invalid agent %q: expected claude, codex, pi, devin, or agy", strings.TrimSpace(string(agent)))
 	}
 }
 
@@ -8123,8 +8169,12 @@ func effectiveSessionBackend(record tables.WebSessionTable) SessionBackend {
 	agent := normalizeAgent(Agent(record.Agent))
 	normalized := strings.ToLower(strings.TrimSpace(record.Backend))
 	switch normalized {
+	case string(SessionBackendAgyACP):
+		if agent == AgentAgy {
+			return SessionBackendAgyACP
+		}
 	case string(SessionBackendLegacyExec):
-		if agent != AgentPi {
+		if agent != AgentPi && agent != AgentAgy {
 			return SessionBackendLegacyExec
 		}
 	case string(SessionBackendCodexAppServer):

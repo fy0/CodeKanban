@@ -131,6 +131,7 @@ func BuildSettingsBackupServerPayload(cfg *AppConfig) SettingsBackupServerPayloa
 	currentShell := strings.TrimSpace(CurrentPlatformShell(cfg.Terminal.Shell))
 	quickInput := NormalizeWebSessionQuickInputConfig(cfg.UI.WebSessionQuickInput)
 	developer := NormalizeDeveloperConfig(cfg.Developer)
+	developer.WebSessionAgyApiKey = ""
 	dailyTip := BackupDailyTipSettings{Enabled: cfg.UI.DailyTipEnabled}
 	worktree := cfg.Worktree
 	gitConfig := NormalizeGitConfig(cfg.Git)

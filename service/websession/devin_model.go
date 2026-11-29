@@ -9,30 +9,15 @@ import (
 	"code-kanban/model/tables"
 )
 
-type devinACPConfigOption struct {
-	ID           string `json:"id"`
-	Category     string `json:"category"`
-	CurrentValue string `json:"currentValue"`
-	Options      []struct {
-		Value string `json:"value"`
-	} `json:"options"`
-}
-
 type devinACPModelSettings struct {
-	ConfigOptions []devinACPConfigOption `json:"configOptions"`
+	ConfigOptions []acpConfigOption `json:"configOptions"`
 	Models        *struct {
 		CurrentModelID string `json:"currentModelId"`
 	} `json:"models"`
 }
 
-func (s devinACPModelSettings) option(category string) *devinACPConfigOption {
-	for i := range s.ConfigOptions {
-		option := &s.ConfigOptions[i]
-		if option.Category == category || option.ID == category {
-			return option
-		}
-	}
-	return nil
+func (s devinACPModelSettings) option(category string) *acpConfigOption {
+	return findACPConfigOption(s.ConfigOptions, category)
 }
 
 // Devin's current ACP model menu contains one representative variant per
@@ -67,7 +52,7 @@ func devinACPModelParts(model string) (string, ReasoningEffort, string) {
 	return family, effort, speed
 }
 
-func devinACPModelValue(option *devinACPConfigOption, model string) string {
+func devinACPModelValue(option *acpConfigOption, model string) string {
 	for _, candidate := range option.Options {
 		if candidate.Value == model {
 			return model
@@ -87,7 +72,7 @@ func devinACPModelValue(option *devinACPConfigOption, model string) string {
 	return fallback // Let the agent report an unsupported selection explicitly.
 }
 
-func setDevinConfigOption(ctx context.Context, client *devinACPClient, nativeSessionID string, option *devinACPConfigOption, value string) (devinACPModelSettings, error) {
+func setDevinConfigOption(ctx context.Context, client *acpClient, nativeSessionID string, option *acpConfigOption, value string) (devinACPModelSettings, error) {
 	raw, err := client.request(ctx, "session/set_config_option", map[string]any{
 		"sessionId": nativeSessionID,
 		"configId":  option.ID,
@@ -106,7 +91,7 @@ func setDevinConfigOption(ctx context.Context, client *devinACPClient, nativeSes
 	return settings, nil
 }
 
-func applyDevinSessionModel(ctx context.Context, client *devinACPClient, session tables.WebSessionTable, nativeSessionID string, raw json.RawMessage) error {
+func applyDevinSessionModel(ctx context.Context, client *acpClient, session tables.WebSessionTable, nativeSessionID string, raw json.RawMessage) error {
 	model := strings.TrimSpace(session.Model)
 	if model == "" {
 		return nil

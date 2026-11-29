@@ -50,6 +50,8 @@ func (m *Manager) RefreshDeveloperConfig() {
 	if m == nil {
 		return
 	}
+	m.codexContextWindow.agyCapabilities.invalidate()
+	m.codexContextWindow.agyModels.invalidate()
 	m.mu.RLock()
 	runs := make([]*activeRun, 0, len(m.runs))
 	for _, run := range m.runs {

@@ -64,7 +64,7 @@ type WireSession = {
   oi?: number;
   ag: WebSessionAgent;
   cr?: 'claude' | 'ccr';
-  be?: 'legacy_exec' | 'codex_app_server' | 'pi_rpc' | 'devin_acp' | string;
+  be?: 'legacy_exec' | 'codex_app_server' | 'pi_rpc' | 'devin_acp' | 'agy_acp' | string;
   md: string;
   re?: WebSessionReasoningEffort;
   cfm?: boolean;
@@ -792,9 +792,9 @@ export interface WebSessionDraftAttachmentUploadBatchResult {
 }
 
 type WebSessionAssistantDescriptor = {
-  type: 'claude-code' | 'codex' | 'devin';
-  name: 'Claude Code' | 'Codex' | 'Devin';
-  displayName: 'Claude Code' | 'Codex' | 'Devin';
+  type: 'claude-code' | 'codex' | 'devin' | 'agy';
+  name: 'Claude Code' | 'Codex' | 'Devin' | 'Antigravity';
+  displayName: 'Claude Code' | 'Codex' | 'Devin' | 'Antigravity';
 };
 
 export interface WebSessionAIEvent {
@@ -3294,7 +3294,8 @@ export const useWebSessionStore = defineStore('web-session', () => {
         session.be === 'legacy_exec' ||
         session.be === 'codex_app_server' ||
         session.be === 'pi_rpc' ||
-        session.be === 'devin_acp'
+        session.be === 'devin_acp' ||
+        session.be === 'agy_acp'
           ? session.be
           : undefined,
       title: session.ttl,
@@ -5486,6 +5487,9 @@ export const useWebSessionStore = defineStore('web-session', () => {
   }
 
   function getAssistantDescriptor(session: WebSessionSummary): WebSessionAssistantDescriptor {
+    if (session.agent === 'agy') {
+      return { type: 'agy', name: 'Antigravity', displayName: 'Antigravity' };
+    }
     return session.agent === 'claude'
       ? {
           type: 'claude-code',

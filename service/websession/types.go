@@ -9,6 +9,7 @@ const (
 	AgentCodex  Agent = "codex"
 	AgentPi     Agent = "pi"
 	AgentDevin  Agent = "devin"
+	AgentAgy    Agent = "agy"
 )
 
 type ClaudeRuntime string
@@ -25,6 +26,7 @@ const (
 	SessionBackendCodexAppServer SessionBackend = "codex_app_server"
 	SessionBackendPiRPC          SessionBackend = "pi_rpc"
 	SessionBackendDevinACP       SessionBackend = "devin_acp"
+	SessionBackendAgyACP         SessionBackend = "agy_acp"
 )
 
 type CodexAppServerState string
