@@ -5974,6 +5974,117 @@ func TestCodexAppServerTransportRetryExhaustionFailsRun(t *testing.T) {
 	}
 }
 
+func TestCodexAppServerReconnectThenGatewayCyberPolicy403DoesNotAutoRetry(t *testing.T) {
+	cleanup := initTestDB(t)
+	defer cleanup()
+
+	project := seedProject(t)
+	manager, err := NewManager(Config{
+		DataDir:   t.TempDir(),
+		CodexPath: writeFakeCodexAppServerCLI(t, "reconnect_then_cyber_policy_403"),
+	}, zap.NewNop())
+	if err != nil {
+		t.Fatalf("NewManager returned error: %v", err)
+	}
+
+	created, err := manager.CreateSession(context.Background(), CreateParams{
+		ProjectID:        project.ID,
+		Agent:            AgentCodex,
+		AutoRetryEnabled: true,
+		AutoRetryScope:   ptr(AutoRetryScopeNetworkOnly),
+		AutoRetryPreset:  ptr(AutoRetryPresetGentleStop),
+	})
+	if err != nil {
+		t.Fatalf("CreateSession returned error: %v", err)
+	}
+
+	if err := manager.SendMessage(context.Background(), created.ID, "inspect", nil); err != nil {
+		t.Fatalf("SendMessage returned error: %v", err)
+	}
+
+	waitForSessionToSettle(t, manager, created.ID)
+
+	record, err := manager.GetSession(context.Background(), created.ID)
+	if err != nil {
+		t.Fatalf("GetSession returned error: %v", err)
+	}
+	if record.Status != string(StatusError) {
+		t.Fatalf("expected session status %q, got %q", StatusError, record.Status)
+	}
+	if !record.CyberPolicyFlagged {
+		t.Fatal("expected gateway 403 cyber-security policy block to flag session")
+	}
+	if record.AutoRetryAttempt != 0 || record.AutoRetryNextAt != nil {
+		t.Fatalf("expected no auto retry scheduled, got attempt=%d next=%v", record.AutoRetryAttempt, record.AutoRetryNextAt)
+	}
+	if pointerString(record.AutoRetryLastErrorCode) != codexCyberPolicyErrorCode {
+		t.Fatalf("expected last error code %q, got %q", codexCyberPolicyErrorCode, pointerString(record.AutoRetryLastErrorCode))
+	}
+
+	rawEvents, err := manager.store.readEvents(created.ID)
+	if err != nil {
+		t.Fatalf("readEvents returned error: %v", err)
+	}
+	var finalFailure Event
+	for _, event := range rawEvents {
+		if event.Type == "run_fail" {
+			finalFailure = event
+		}
+	}
+	if got := stringValue(finalFailure.Payload["code"]); got != codexCyberPolicyErrorCode {
+		t.Fatalf("expected run_fail code %q, got %q", codexCyberPolicyErrorCode, got)
+	}
+}
+
+func TestCodexAppServerReconnectThenOrdinary404StillAutoRetriesOnNetworkOnly(t *testing.T) {
+	cleanup := initTestDB(t)
+	defer cleanup()
+
+	project := seedProject(t)
+	manager, err := NewManager(Config{
+		DataDir:   t.TempDir(),
+		CodexPath: writeFakeCodexAppServerCLI(t, "reconnect_then_404"),
+	}, zap.NewNop())
+	if err != nil {
+		t.Fatalf("NewManager returned error: %v", err)
+	}
+
+	created, err := manager.CreateSession(context.Background(), CreateParams{
+		ProjectID:        project.ID,
+		Agent:            AgentCodex,
+		AutoRetryEnabled: true,
+		AutoRetryScope:   ptr(AutoRetryScopeNetworkOnly),
+		AutoRetryPreset:  ptr(AutoRetryPresetGentleStop),
+	})
+	if err != nil {
+		t.Fatalf("CreateSession returned error: %v", err)
+	}
+
+	if err := manager.SendMessage(context.Background(), created.ID, "inspect", nil); err != nil {
+		t.Fatalf("SendMessage returned error: %v", err)
+	}
+
+	waitForSessionToSettle(t, manager, created.ID)
+	defer manager.cancelAutoRetryTimer(created.ID)
+
+	record, err := manager.GetSession(context.Background(), created.ID)
+	if err != nil {
+		t.Fatalf("GetSession returned error: %v", err)
+	}
+	if record.Status != string(StatusError) {
+		t.Fatalf("expected session status %q, got %q", StatusError, record.Status)
+	}
+	if record.CyberPolicyFlagged {
+		t.Fatal("expected ordinary 404 not to set cyber_policy_flagged")
+	}
+	if record.AutoRetryAttempt != 1 || record.AutoRetryNextAt == nil {
+		t.Fatalf("expected ordinary 404 after reconnects to still schedule auto retry, got attempt=%d next=%v", record.AutoRetryAttempt, record.AutoRetryNextAt)
+	}
+	if pointerString(record.AutoRetryLastErrorCode) != codexTransportRetryExhaustedCode {
+		t.Fatalf("expected last error code %q, got %q", codexTransportRetryExhaustedCode, pointerString(record.AutoRetryLastErrorCode))
+	}
+}
+
 func TestAutoRetryEnabledSessionContinuesAfterFailure(t *testing.T) {
 	cleanup := initTestDB(t)
 	defer cleanup()
@@ -11356,6 +11467,70 @@ rl.on('line', line => {
         },
       });
       failTurn('unexpected status 502 Bad Gateway: Upstream service temporarily unavailable');
+      return;
+    }
+
+    if (mode === 'reconnect_then_cyber_policy_403') {
+      send({
+        method: 'error',
+        params: {
+          message: 'Reconnecting... 1/5',
+        },
+      });
+      send({
+        method: 'error',
+        params: {
+          message: 'Reconnecting... 2/5',
+        },
+      });
+      send({
+        method: 'turn/completed',
+        params: {
+          threadId,
+          turn: {
+            id: turnId,
+            items: [],
+            status: 'failed',
+            error: {
+              message: 'unexpected status 403 Forbidden: 该会话已被网络安全策略屏蔽，请开启新会话 / This session is blocked by cyber-security policy, please start a new session, url: https://gateway.example.invalid/responses',
+              codexErrorInfo: {
+                httpConnectionFailed: {
+                  httpStatusCode: 403,
+                },
+              },
+            },
+          },
+        },
+      });
+      return;
+    }
+
+    if (mode === 'reconnect_then_404') {
+      send({
+        method: 'error',
+        params: {
+          message: 'Reconnecting... 1/5',
+        },
+      });
+      send({
+        method: 'turn/completed',
+        params: {
+          threadId,
+          turn: {
+            id: turnId,
+            items: [],
+            status: 'failed',
+            error: {
+              message: 'unexpected status 404 Not Found: Model "gpt-5.5" is not supported by any configured account in this group, url: https://gateway.example.invalid/responses',
+              codexErrorInfo: {
+                httpConnectionFailed: {
+                  httpStatusCode: 404,
+                },
+              },
+            },
+          },
+        },
+      });
       return;
     }
 

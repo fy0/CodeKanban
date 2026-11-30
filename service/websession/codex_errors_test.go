@@ -194,6 +194,39 @@ func TestCodexCyberPolicyErrorFallsBackToOfficialMessage(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "gateway 403 bilingual cyber-security policy block",
+			record: map[string]any{
+				"error": map[string]any{
+					"message": "unexpected status 403 Forbidden: 该会话已被网络安全策略屏蔽，请开启新会话 / This session is blocked by cyber-security policy, please start a new session, url: https://gateway.example.invalid/responses, cf-ray: 0000000000000001-TST, request id: 00000000-0000-4000-8000-000000000001",
+					"codex_error_info": map[string]any{
+						"http_connection_failed": map[string]any{
+							"http_status_code": 403,
+						},
+					},
+				},
+			},
+			want: true,
+		},
+		{
+			name: "gateway english cyber-security policy block",
+			record: map[string]any{
+				"message": "unexpected status 403 Forbidden: This session is blocked by cyber-security policy, please start a new session",
+			},
+			want: true,
+		},
+		{
+			name: "gateway chinese cyber-security policy block",
+			record: map[string]any{
+				"message": "unexpected status 403 Forbidden: 该会话已被网络安全策略屏蔽，请开启新会话",
+			},
+			want: true,
+		},
+		{
+			name:   "unrelated 403 forbidden error",
+			record: map[string]any{"message": "unexpected status 403 Forbidden: access denied by policy"},
+			want:   false,
+		},
+		{
 			name:   "unrelated security failure",
 			record: map[string]any{"message": "request failed during a security review"},
 			want:   false,
@@ -239,6 +272,7 @@ func TestCodexTurnParsersInferCyberPolicyFromOfficialMessage(t *testing.T) {
 }
 
 func TestShouldAutoRetryFailureNeverRetriesCyberPolicy(t *testing.T) {
+	gatewayBlocked := "unexpected status 403 Forbidden: 该会话已被网络安全策略屏蔽，请开启新会话 / This session is blocked by cyber-security policy, please start a new session, url: https://gateway.example.invalid/responses, cf-ray: 0000000000000002-TST"
 	for _, scope := range []AutoRetryScope{
 		AutoRetryScopeNetworkOnly,
 		AutoRetryScopeNetworkAndRateLimit,
@@ -250,6 +284,44 @@ func TestShouldAutoRetryFailureNeverRetriesCyberPolicy(t *testing.T) {
 		if shouldAutoRetryFailure(scope, codexRuntimeErrorCode, codexCyberPolicyFallbackText) {
 			t.Fatalf("expected message-only cyber policy failure not to retry for scope %q", scope)
 		}
+		if shouldAutoRetryFailure(scope, codexTransportRetryExhaustedCode, gatewayBlocked) {
+			t.Fatalf("expected gateway cyber-security policy failure not to retry for scope %q", scope)
+		}
+	}
+}
+
+func TestResolveCodexFailureCodePreservesRetryForOrdinary4xxAndBlocksCyberPolicy(t *testing.T) {
+	pendingRun := &activeRun{}
+	pendingRun.markCodexTransportRetry(codexTurnScope{threadID: "t1", turnID: "u1"})
+
+	cyberMessage := "unexpected status 403 Forbidden: 该会话已被网络安全策略屏蔽，请开启新会话 / This session is blocked by cyber-security policy, please start a new session"
+	if got := resolveCodexFailureCode(pendingRun, "", cyberMessage); got != codexCyberPolicyErrorCode {
+		t.Fatalf("expected gateway cyber-security policy block to classify as cyber_policy, got %q", got)
+	}
+	if got := resolveCodexFailureCode(pendingRun, codexCyberPolicyErrorCode, "temporarily unavailable"); got != codexCyberPolicyErrorCode {
+		t.Fatalf("expected structured cyber_policy not to be overwritten by transport_retry_exhausted, got %q", got)
+	}
+
+	if got := resolveCodexFailureCode(pendingRun, "", "unexpected status 403 Forbidden: Cloudflare temporary block"); got != codexTransportRetryExhaustedCode {
+		t.Fatalf("expected ordinary 403 after reconnects to remain transport_retry_exhausted, got %q", got)
+	}
+	if got := resolveCodexFailureCode(pendingRun, "", `unexpected status 404 Not Found: Model "gpt-5.5" is not supported`); got != codexTransportRetryExhaustedCode {
+		t.Fatalf("expected ordinary 404 after reconnects to remain transport_retry_exhausted, got %q", got)
+	}
+	if !shouldAutoRetryFailure(AutoRetryScopeNetworkOnly, codexTransportRetryExhaustedCode, "unexpected status 403 Forbidden: Cloudflare temporary block") {
+		t.Fatal("expected ordinary 403 transport_retry_exhausted to still retry for network_only")
+	}
+	if !shouldAutoRetryFailure(AutoRetryScopeNetworkOnly, codexTransportRetryExhaustedCode, `unexpected status 404 Not Found: Model "gpt-5.5" is not supported`) {
+		t.Fatal("expected ordinary 404 transport_retry_exhausted to still retry for network_only")
+	}
+
+	recoveredRun := &activeRun{}
+	recoveredRun.markCodexTransportRetry(codexTurnScope{threadID: "t1", turnID: "u1"})
+	if !recoveredRun.claimCodexTransportRetryRecovery() {
+		t.Fatal("expected transport retry recovery claim to succeed")
+	}
+	if got := resolveCodexFailureCode(recoveredRun, "", "unexpected failure after recovery"); got != codexRuntimeErrorCode {
+		t.Fatalf("expected failure after recovered reconnect not to classify as transport_retry_exhausted, got %q", got)
 	}
 }
 

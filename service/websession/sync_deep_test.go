@@ -331,6 +331,30 @@ func TestParseCodexDeepHistoryCapturesMessageOnlyCyberPolicyError(t *testing.T) 
 	}
 }
 
+func TestParseCodexDeepHistoryCapturesGatewayCyberPolicyTaskComplete(t *testing.T) {
+	cleanup := initTestDB(t)
+	defer cleanup()
+
+	manager, err := NewManager(Config{DataDir: t.TempDir()}, zap.NewNop())
+	if err != nil {
+		t.Fatalf("NewManager returned error: %v", err)
+	}
+
+	message := "unexpected status 403 Forbidden: 该会话已被网络安全策略屏蔽，请开启新会话 / This session is blocked by cyber-security policy, please start a new session, url: https://gateway.example.invalid/responses"
+	filePath := writeCodexDeepHistoryTempFile(t, []string{
+		`{"timestamp":"2026-11-29T06:07:02Z","type":"event_msg","payload":{"type":"user_message","message":"inspect this","images":[]}}`,
+		`{"timestamp":"2026-11-29T06:08:24Z","type":"event_msg","payload":{"type":"task_complete","error":{"message":` + strconv.Quote(message) + `,"codex_error_info":{"http_connection_failed":{"http_status_code":403}}}}}`,
+	})
+
+	result, err := manager.parseCodexDeepHistoryWithStats(filePath)
+	if err != nil {
+		t.Fatalf("parseCodexDeepHistoryWithStats returned error: %v", err)
+	}
+	if !result.Stats.CyberPolicyFlagged {
+		t.Fatal("expected cyber policy flag in deep history stats for gateway task_complete 403")
+	}
+}
+
 func TestParseCodexDeepHistoryFiltersIncompleteTurnContinuationPrompt(t *testing.T) {
 	cleanup := initTestDB(t)
 	defer cleanup()

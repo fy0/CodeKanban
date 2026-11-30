@@ -989,7 +989,7 @@ drainLoop:
 		message = client.readErr().Error()
 	}
 	code := strings.TrimSpace(run.lastErrorCode)
-	if code == "" && run.codexTransportRetrySeen() && isLikelyCodexTransportFailureMessage(message) {
+	if code == "" && !isCodexCyberPolicyMessage(message) && run.codexTransportRetryPending() && isLikelyCodexTransportFailureMessage(message) {
 		code = codexTransportRetryExhaustedCode
 	}
 	m.handleRunFailureWithCode(session.ID, session, run, code, fmt.Errorf("%s", message))
@@ -1372,11 +1372,7 @@ func (m *Manager) handleCodexAppServerMessage(
 			run.lastErrorCode = ""
 			return codexTurnOutcomeNone, nil
 		}
-		if run.codexTransportRetrySeen() {
-			run.lastErrorCode = codexTransportRetryExhaustedCode
-		} else if strings.TrimSpace(run.lastErrorCode) == "" {
-			run.lastErrorCode = codexRuntimeErrorCode
-		}
+		run.lastErrorCode = resolveCodexFailureCode(run, run.lastErrorCode, run.lastError)
 		return codexTurnOutcomeFailed, fmt.Errorf("%s", firstNonEmpty(run.lastError, "codex app-server turn failed"))
 	case "turn/completed":
 		if !isRootEvent {
@@ -1400,13 +1396,7 @@ func (m *Manager) handleCodexAppServerMessage(
 		if errMessage != "" {
 			run.lastError = errMessage
 		}
-		if run.codexTransportRetrySeen() {
-			run.lastErrorCode = codexTransportRetryExhaustedCode
-		} else if errCode != "" {
-			run.lastErrorCode = errCode
-		} else {
-			run.lastErrorCode = codexRuntimeErrorCode
-		}
+		run.lastErrorCode = resolveCodexFailureCode(run, firstNonEmpty(errCode, run.lastErrorCode), run.lastError)
 		return codexTurnOutcomeFailed, fmt.Errorf("%s", firstNonEmpty(run.lastError, "codex app-server turn failed"))
 	case "item/tool/requestUserInput":
 		if !isRootEvent {
@@ -1787,6 +1777,23 @@ func isLikelyCodexTransportFailureMessage(message string) bool {
 		strings.Contains(lower, "transport error") ||
 		strings.Contains(lower, "connection failed") ||
 		strings.Contains(lower, "websocket")
+}
+
+func resolveCodexFailureCode(run *activeRun, parsedCode string, message string) string {
+	normalizedCode := normalizeCodexErrorInfo(parsedCode)
+	if normalizedCode == codexCyberPolicyErrorCode || isCodexCyberPolicyMessage(message) {
+		return codexCyberPolicyErrorCode
+	}
+	if isCodexModelCapacityError(normalizedCode, message) {
+		return codexModelCapacityErrorCode
+	}
+	if run.codexTransportRetryPending() {
+		return codexTransportRetryExhaustedCode
+	}
+	if normalizedCode != "" {
+		return normalizedCode
+	}
+	return codexRuntimeErrorCode
 }
 
 func (i codexTransportRetryInfo) payload() map[string]any {

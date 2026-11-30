@@ -647,6 +647,15 @@ func (r *activeRun) codexTransportRetrySeen() bool {
 	return r.transportRetrySeen
 }
 
+func (r *activeRun) codexTransportRetryPending() bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.transportRetrySeen && !r.transportRetryRecovered
+}
+
 func (r *activeRun) claimCodexTransportRetryRecovery() bool {
 	if r == nil {
 		return false

@@ -766,7 +766,7 @@ func (stats *codexDeepHistoryStats) observeEventMessage(payload map[string]any, 
 		stats.observeTokenCount(payload, ts)
 	case "context_compacted":
 		stats.observeContextCompaction(ts)
-	case "error":
+	case "error", "task_complete":
 		if isCodexCyberPolicyError(payload) {
 			stats.CyberPolicyFlagged = true
 		}

@@ -3,11 +3,13 @@ package websession
 import "strings"
 
 const (
-	codexCyberPolicyErrorCode       = "cyber_policy"
-	codexCyberPolicyFallbackText    = "This request has been flagged for possible cybersecurity risk."
-	codexCyberPolicyMessageFragment = "flagged for possible cybersecurity risk"
-	codexModelCapacityErrorCode     = "model_at_capacity"
-	codexModelCapacityErrorFragment = "selected model is at capacity"
+	codexCyberPolicyErrorCode        = "cyber_policy"
+	codexCyberPolicyFallbackText     = "This request has been flagged for possible cybersecurity risk."
+	codexCyberPolicyMessageFragment  = "flagged for possible cybersecurity risk"
+	codexCyberPolicySessionBlockedEN = "this session is blocked by cyber-security policy, please start a new session"
+	codexCyberPolicySessionBlockedZH = "该会话已被网络安全策略屏蔽，请开启新会话"
+	codexModelCapacityErrorCode      = "model_at_capacity"
+	codexModelCapacityErrorFragment  = "selected model is at capacity"
 )
 
 func normalizeCodexErrorInfo(value string) string {
@@ -44,10 +46,13 @@ func isCodexCyberPolicyError(record map[string]any) bool {
 }
 
 func isCodexCyberPolicyMessage(message string) bool {
-	return strings.Contains(
-		strings.ToLower(strings.TrimSpace(message)),
-		codexCyberPolicyMessageFragment,
-	)
+	lower := strings.ToLower(strings.TrimSpace(message))
+	if lower == "" {
+		return false
+	}
+	return strings.Contains(lower, codexCyberPolicyMessageFragment) ||
+		strings.Contains(lower, codexCyberPolicySessionBlockedEN) ||
+		strings.Contains(lower, codexCyberPolicySessionBlockedZH)
 }
 
 func isCodexModelCapacityError(code string, message string) bool {
