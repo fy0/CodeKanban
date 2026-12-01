@@ -102,6 +102,7 @@
           <GitChangesPanel
             :project-id="currentProjectId"
             :is-active="mobileActiveView === 'changes'"
+            @open-in-files="handleMobileOpenChangeInFiles"
           />
         </div>
 
@@ -251,6 +252,7 @@ import { useProjectStore } from '@/stores/project';
 import { useSettingsStore } from '@/stores/settings';
 import { useTerminalStore } from '@/stores/terminal';
 import { useWebSessionStore } from '@/stores/webSession';
+import { useFileManagerStore } from '@/stores/fileManager';
 import { useResponsive } from '@/composables/useResponsive';
 import { useLocale } from '@/composables/useLocale';
 import WorktreeList from '@/components/worktree/WorktreeList.vue';
@@ -322,6 +324,13 @@ const projectStore = useProjectStore();
 const settingsStore = useSettingsStore();
 const terminalStore = useTerminalStore();
 const webSessionStore = useWebSessionStore();
+const fileManagerStore = useFileManagerStore();
+
+function handleMobileOpenChangeInFiles(payload: { scopeId: string; path: string }) {
+  if (!currentProjectId.value || !payload.path) return;
+  fileManagerStore.requestFileOpen(currentProjectId.value, payload);
+  setMobileView('files');
+}
 const { windowWidth } = useResponsive();
 const { t, locale } = useLocale();
 type WebSessionPanelControl = {

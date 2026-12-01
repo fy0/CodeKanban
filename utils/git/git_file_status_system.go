@@ -76,6 +76,12 @@ func parseSystemFileStatuses(output []byte) map[string]FileStatus {
 			continue
 		}
 		status := FileStatus{Path: path, Kind: classifySystemXY(x, y)}
+		if status.Kind == FileChangeKindUntracked || status.Kind == FileChangeKindConflicted {
+			status.Unstaged = true
+		} else {
+			status.Staged = x != ' ' && x != '?'
+			status.Unstaged = y != ' '
+		}
 		if x == 'R' || x == 'C' || y == 'R' || y == 'C' {
 			if index+1 < len(records) {
 				index++
@@ -106,26 +112,35 @@ func classifySystemXY(x, y byte) FileChangeKind {
 	return FileChangeKindModified
 }
 
-func generateUnifiedDiffSystem(ctx context.Context, root, relativePath, previousPath string) (string, error) {
+func generateUnifiedDiffSystem(ctx context.Context, root, relativePath, previousPath, target string) (string, error) {
 	path := normalizeGitRelativePath(relativePath)
 	if path == "" {
 		return "", fmt.Errorf("path is required")
 	}
-	args := []string{"diff", "--no-ext-diff", "--no-textconv", "--no-color", "-M", "HEAD", "--", path}
-	if previous := normalizeGitRelativePath(previousPath); previous != "" && previous != path {
-		args = append(args, previous)
+	args := []string{"--literal-pathspecs", "diff"}
+	if target == "staged" {
+		args = append(args, "--cached")
 	}
-	if _, err := runSystemGitOutput(ctx, root, OperationDiff, "rev-parse", "--verify", "HEAD"); err == nil {
-		output, diffErr := runSystemGitOutput(ctx, root, OperationDiff, args...)
-		return string(output), diffErr
+	args = append(args, "--no-ext-diff", "--no-textconv", "--no-color", "-M")
+	if target == "head" {
+		args = append(args, "HEAD")
 	}
-	output, err := runSystemGitOutputAllowExitOne(
-		ctx,
-		root,
-		OperationDiff,
-		"diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color",
-		"--src-prefix=a/", "--dst-prefix=b/", "--", os.DevNull, filepath.FromSlash(path),
-	)
+	args = append(args, "--", path)
+	if target != "unstaged" {
+		if previous := normalizeGitRelativePath(previousPath); previous != "" && previous != path {
+			args = append(args, previous)
+		}
+	}
+	if target == "head" {
+		if _, err := runSystemGitOutput(ctx, root, OperationDiff, "rev-parse", "--verify", "HEAD"); err != nil {
+			output, err := runSystemGitOutputAllowExitOne(ctx, root, OperationDiff,
+				"diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color",
+				"--src-prefix=a/", "--dst-prefix=b/", "--", os.DevNull, filepath.FromSlash(path),
+			)
+			return string(output), err
+		}
+	}
+	output, err := runSystemGitOutput(ctx, root, OperationDiff, args...)
 	return string(output), err
 }
 

@@ -40,6 +40,8 @@ type FileStatus struct {
 	Path         string
 	Kind         FileChangeKind
 	PreviousPath string
+	Staged       bool
+	Unstaged     bool
 }
 
 type DiffStat struct {
@@ -141,7 +143,7 @@ func listFileStatusesLimitedContext(ctx context.Context, path string, includeUnt
 
 	statuses := make(map[string]FileStatus)
 	for path := range conflicts {
-		statuses[path] = FileStatus{Path: path, Kind: FileChangeKindConflicted}
+		statuses[path] = FileStatus{Path: path, Kind: FileChangeKindConflicted, Unstaged: true}
 	}
 	for rawPath, rawStatus := range snapshot {
 		if err := ctx.Err(); err != nil {
@@ -189,13 +191,21 @@ func classifyGoGitStatus(path string, status *goGit.FileStatus, includeUntracked
 	if status == nil {
 		return result, false
 	}
+	if classifySystemXY(byte(status.Staging), byte(status.Worktree)) == FileChangeKindConflicted {
+		result.Kind = FileChangeKindConflicted
+		result.Unstaged = true
+		return result, true
+	}
 	if status.Staging == goGit.Untracked || status.Worktree == goGit.Untracked {
 		if !includeUntracked {
 			return result, false
 		}
 		result.Kind = FileChangeKindUntracked
+		result.Unstaged = true
 		return result, true
 	}
+	result.Staged = status.Staging != goGit.Unmodified
+	result.Unstaged = status.Worktree != goGit.Unmodified
 	if status.Staging == goGit.Renamed {
 		result.Kind = FileChangeKindRenamed
 		result.PreviousPath = normalizeGitRelativePath(status.Extra)
@@ -217,7 +227,18 @@ func classifyGoGitStatus(path string, status *goGit.FileStatus, includeUntracked
 }
 
 func GenerateUnifiedDiffAgainstHEAD(path, relativePath, previousPath string) (string, error) {
-	repo, err := DetectRepository(path)
+	return GenerateUnifiedDiff(context.Background(), path, relativePath, previousPath, "head")
+}
+
+func GenerateUnifiedDiff(ctx context.Context, path, relativePath, previousPath, target string) (string, error) {
+	switch target {
+	case "", "head":
+		target = "head"
+	case "staged", "unstaged":
+	default:
+		return "", fmt.Errorf("invalid diff target: %q", target)
+	}
+	repo, err := DetectRepositoryContext(ctx, path)
 	if err != nil {
 		return "", err
 	}
@@ -227,7 +248,10 @@ func GenerateUnifiedDiffAgainstHEAD(path, relativePath, previousPath string) (st
 		return "", err
 	}
 	if engine == EngineSystem {
-		return generateUnifiedDiffSystem(context.Background(), path, relativePath, previousPath)
+		return generateUnifiedDiffSystem(ctx, path, relativePath, previousPath, target)
+	}
+	if target != "head" {
+		return "", fmt.Errorf("%s diff requires system Git", target)
 	}
 	if repo.repository == nil {
 		return "", errors.New("built-in Git repository is not initialized")
@@ -526,8 +550,12 @@ func detectExactRenames(ctx context.Context, repository *goGit.Repository, root 
 		}
 		previous := candidates[0]
 		deletedByDigest[key] = candidates[1:]
+		status.Kind = FileChangeKindRenamed
+		status.PreviousPath = previous
+		status.Staged = status.Staged || statuses[previous].Staged
+		status.Unstaged = status.Unstaged || statuses[previous].Unstaged
 		delete(statuses, previous)
-		statuses[path] = FileStatus{Path: path, Kind: FileChangeKindRenamed, PreviousPath: previous}
+		statuses[path] = status
 	}
 }
 

@@ -267,7 +267,7 @@ func (s *Service) List(ctx context.Context, projectID, scopeID, currentPath stri
 		if statuses, statusErr := git.ListFileStatusesForPathsContext(ctx, scope.RootPath, paths, true); statusErr == nil {
 			for i := range items {
 				if status, ok := statuses[items[i].Path]; ok {
-					items[i].GitStatus = &GitStatus{Kind: GitStatusKind(status.Kind), PreviousPath: status.PreviousPath}
+					items[i].GitStatus = toFileManagerGitStatus(status, false)
 				}
 			}
 		}
@@ -316,7 +316,7 @@ func (s *Service) ListStatuses(ctx context.Context, projectID, scopeID, currentP
 	}
 	result := &StatusesResult{Scope: scope, CurrentPath: toSlashPath(normalizedPath), Statuses: []EntryStatus{}}
 	for path, status := range statuses {
-		result.Statuses = append(result.Statuses, EntryStatus{Path: toSlashPath(path), Status: &GitStatus{Kind: GitStatusKind(status.Kind), PreviousPath: status.PreviousPath}})
+		result.Statuses = append(result.Statuses, EntryStatus{Path: toSlashPath(path), Status: toFileManagerGitStatus(status, false)})
 	}
 	sort.Slice(result.Statuses, func(i, j int) bool { return result.Statuses[i].Path < result.Statuses[j].Path })
 	return result, nil
@@ -734,6 +734,22 @@ func (s *Service) logGitScan(
 }
 
 func (s *Service) Diff(ctx context.Context, projectID, scopeID, path string) (*DiffResult, error) {
+	return s.DiffWithTarget(ctx, projectID, scopeID, path, "head")
+}
+
+func (s *Service) DiffWithTarget(ctx context.Context, projectID, scopeID, path, target string) (*DiffResult, error) {
+	target = strings.ToLower(strings.TrimSpace(target))
+	comparedTo := "HEAD"
+	switch target {
+	case "", "head":
+		target = "head"
+	case "staged":
+	case "unstaged":
+		comparedTo = "INDEX"
+	default:
+		return nil, fmt.Errorf("invalid diff target: %q", target)
+	}
+
 	scope, err := s.scopeByID(ctx, projectID, scopeID)
 	if err != nil {
 		return nil, err
@@ -746,15 +762,14 @@ func (s *Service) Diff(ctx context.Context, projectID, scopeID, path string) (*D
 
 	result := &DiffResult{
 		Path:       toSlashPath(normalizedPath),
-		Available:  false,
-		ComparedTo: "HEAD",
+		ComparedTo: comparedTo,
 	}
 	if !git.IsRepositoryPath(scope.RootPath) {
 		result.Reason = "not_git_repository"
 		return result, nil
 	}
 
-	statuses, err := git.ListFileStatuses(scope.RootPath)
+	statuses, err := git.ListFileStatusesContext(ctx, scope.RootPath, true)
 	if err != nil {
 		return nil, err
 	}
@@ -777,7 +792,12 @@ func (s *Service) Diff(ctx context.Context, projectID, scopeID, path string) (*D
 		return result, nil
 	}
 
-	if status.Kind != git.FileChangeKindDeleted {
+	if (target == "staged" && !status.Staged) || (target == "unstaged" && !status.Unstaged) {
+		result.Reason = "clean"
+		return result, nil
+	}
+
+	if target == "head" && status.Kind != git.FileChangeKindDeleted {
 		normalizedPath, absPath, info, err := s.resolveExisting(scope, path)
 		if err != nil {
 			return nil, err
@@ -796,7 +816,7 @@ func (s *Service) Diff(ctx context.Context, projectID, scopeID, path string) (*D
 		}
 	}
 
-	diffText, err := git.GenerateUnifiedDiffAgainstHEAD(scope.RootPath, result.Path, status.PreviousPath)
+	diffText, err := git.GenerateUnifiedDiff(ctx, scope.RootPath, result.Path, status.PreviousPath, target)
 	if err != nil {
 		return nil, err
 	}
@@ -804,10 +824,69 @@ func (s *Service) Diff(ctx context.Context, projectID, scopeID, path string) (*D
 		result.Reason = "clean"
 		return result, nil
 	}
+	if target != "head" && strings.Contains(diffText, "\nBinary files ") {
+		result.Reason = "binary"
+		return result, nil
+	}
 
 	result.Available = true
 	result.DiffText = diffText
 	return result, nil
+}
+
+func (s *Service) StageChanges(ctx context.Context, projectID, scopeID string, paths []string, all bool) error {
+	scope, paths, err := s.changesScope(ctx, projectID, scopeID, paths)
+	if err != nil {
+		return err
+	}
+	return git.StagePaths(ctx, scope.RootPath, paths, all)
+}
+
+func (s *Service) UnstageChanges(ctx context.Context, projectID, scopeID string, paths []string, all bool) error {
+	scope, paths, err := s.changesScope(ctx, projectID, scopeID, paths)
+	if err != nil {
+		return err
+	}
+	return git.UnstagePaths(ctx, scope.RootPath, paths, all)
+}
+
+func (s *Service) DiscardChanges(ctx context.Context, projectID, scopeID string, paths []string) error {
+	scope, paths, err := s.changesScope(ctx, projectID, scopeID, paths)
+	if err != nil {
+		return err
+	}
+	return git.DiscardPaths(ctx, scope.RootPath, paths)
+}
+
+func (s *Service) CommitChanges(ctx context.Context, projectID, scopeID, message string, stageAll, noGpgSign bool) error {
+	scope, _, err := s.changesScope(ctx, projectID, scopeID, nil)
+	if err != nil {
+		return err
+	}
+	return git.CommitScoped(ctx, scope.RootPath, message, stageAll, noGpgSign)
+}
+
+func (s *Service) changesScope(ctx context.Context, projectID, scopeID string, paths []string) (Scope, []string, error) {
+	scope, err := s.scopeByID(ctx, projectID, scopeID)
+	if err != nil {
+		return Scope{}, nil, err
+	}
+	if !git.IsRepositoryPath(scope.RootPath) {
+		return Scope{}, nil, fmt.Errorf("selected scope is not a Git repository")
+	}
+	normalized := make([]string, 0, len(paths))
+	for _, path := range paths {
+		relative := strings.ReplaceAll(strings.TrimSpace(path), "\\", "/")
+		clean := normalizeRelativePath(relative)
+		if clean == "" || !filepath.IsLocal(filepath.FromSlash(relative)) {
+			return Scope{}, nil, fmt.Errorf("invalid repository-relative path: %q", path)
+		}
+		if err := ensureProtectedPath(clean); err != nil {
+			return Scope{}, nil, err
+		}
+		normalized = append(normalized, clean)
+	}
+	return scope, normalized, nil
 }
 
 func (s *Service) ResolveFile(ctx context.Context, projectID, scopeID, path string) (Scope, string, os.FileInfo, string, error) {
@@ -823,6 +902,73 @@ func (s *Service) ResolveFile(ctx context.Context, projectID, scopeID, path stri
 		return Scope{}, "", nil, "", fmt.Errorf("target path is a directory")
 	}
 	return scope, absPath, info, normalizedPath, nil
+}
+
+func (s *Service) CreateFile(ctx context.Context, projectID, scopeID, parentPath, name, content string) (*Entry, error) {
+	scope, err := s.scopeByID(ctx, projectID, scopeID)
+	if err != nil {
+		return nil, err
+	}
+	cleanName, err := sanitizeEntryName(name)
+	if err != nil {
+		return nil, err
+	}
+	parent, _, info, err := s.resolveExisting(scope, parentPath)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("parent path is not a directory")
+	}
+	path := joinRelativePath(parent, cleanName)
+	absPath, err := s.resolveCreatePath(scope, path)
+	if err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(absPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if errors.Is(err, os.ErrExist) {
+		return nil, errTargetExists
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer git.InvalidateFileScans(scope.RootPath)
+	_, writeErr := file.WriteString(content)
+	closeErr := file.Close()
+	if writeErr != nil {
+		return nil, writeErr
+	}
+	if closeErr != nil {
+		return nil, closeErr
+	}
+	info, err = os.Lstat(absPath)
+	if err != nil {
+		return nil, err
+	}
+	entry, err := s.buildFileEntry(path, info)
+	if err != nil {
+		return nil, err
+	}
+	return &entry, nil
+}
+
+func (s *Service) WriteTextFile(ctx context.Context, projectID, scopeID, path, content string) (*PreviewResult, error) {
+	scope, err := s.scopeByID(ctx, projectID, scopeID)
+	if err != nil {
+		return nil, err
+	}
+	normalizedPath, absPath, info, err := s.resolveExisting(scope, path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errUnsupportedEntry
+	}
+	if err := os.WriteFile(absPath, []byte(content), info.Mode().Perm()); err != nil {
+		return nil, err
+	}
+	git.InvalidateFileScans(scope.RootPath)
+	return s.Preview(ctx, projectID, scopeID, normalizedPath)
 }
 
 func (s *Service) CreateDirectory(ctx context.Context, projectID, scopeID, parentPath, name string) (*Entry, error) {
@@ -1367,8 +1513,8 @@ func (s *Service) resolveExisting(scope Scope, path string) (string, string, os.
 	if err != nil {
 		return "", "", nil, err
 	}
-	if !isWithinRoot(rootReal, targetReal) {
-		return "", "", nil, fmt.Errorf("path escapes the selected scope")
+	if err := ensureResolvedScopePath(rootReal, targetReal); err != nil {
+		return "", "", nil, err
 	}
 	info, err := os.Lstat(absPath)
 	if err != nil {
@@ -1405,8 +1551,8 @@ func (s *Service) resolveCreatePath(scope Scope, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !isWithinRoot(rootReal, parentReal) {
-		return "", fmt.Errorf("path escapes the selected scope")
+	if err := ensureResolvedScopePath(rootReal, parentReal); err != nil {
+		return "", err
 	}
 	return absPath, nil
 }
@@ -1523,6 +1669,8 @@ func toFileManagerGitStatus(status git.FileStatus, forceDirty bool) *GitStatus {
 	return &GitStatus{
 		Kind:         kind,
 		PreviousPath: status.PreviousPath,
+		Staged:       status.Staged,
+		Unstaged:     status.Unstaged,
 	}
 }
 
@@ -1559,12 +1707,9 @@ func (s *Service) buildChangeEntry(status git.FileStatus) ChangeEntry {
 		Hidden:         strings.HasPrefix(name, "."),
 		Exists:         status.Kind != git.FileChangeKindDeleted,
 		StatsAvailable: false,
-		Status: GitStatus{
-			Kind:         toFileManagerGitStatus(status, false).Kind,
-			PreviousPath: status.PreviousPath,
-		},
-		Additions: 0,
-		Deletions: 0,
+		Status:         *toFileManagerGitStatus(status, false),
+		Additions:      0,
+		Deletions:      0,
 	}
 }
 
@@ -2015,11 +2160,19 @@ func ensureProtectedPath(relative string) error {
 		return nil
 	}
 	for _, segment := range strings.Split(normalized, "/") {
-		if segment == ".git" {
+		if segment == ".git" || (filepath.Separator == '\\' && strings.EqualFold(strings.TrimRight(segment, " ."), ".git")) {
 			return errProtectedPath
 		}
 	}
 	return nil
+}
+
+func ensureResolvedScopePath(root, target string) error {
+	relative, err := filepath.Rel(root, target)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("path escapes the selected scope")
+	}
+	return ensureProtectedPath(relative)
 }
 
 func evalOrAbs(path string) (string, error) {

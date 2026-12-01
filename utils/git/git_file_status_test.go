@@ -35,17 +35,33 @@ func TestListFileStatuses(t *testing.T) {
 		t.Fatalf("ListFileStatuses returned error: %v", err)
 	}
 
-	if statuses["README.md"].Kind != FileChangeKindDeleted {
+	if status := statuses["README.md"]; status.Kind != FileChangeKindDeleted || !status.Staged || !status.Unstaged {
 		t.Fatalf("README.md status = %#v", statuses["README.md"])
 	}
-	if statuses["docs.txt"].Kind != FileChangeKindRenamed {
+	if status := statuses["docs.txt"]; status.Kind != FileChangeKindRenamed || !status.Staged || status.Unstaged {
 		t.Fatalf("docs.txt status = %#v", statuses["docs.txt"])
 	}
 	if statuses["docs.txt"].PreviousPath != "notes.txt" {
 		t.Fatalf("expected previous path notes.txt, got %#v", statuses["docs.txt"])
 	}
-	if statuses["scratch/draft.md"].Kind != FileChangeKindUntracked {
+	if status := statuses["scratch/draft.md"]; status.Kind != FileChangeKindUntracked || status.Staged || !status.Unstaged {
 		t.Fatalf("scratch/draft.md status = %#v", statuses["scratch/draft.md"])
+	}
+}
+
+func TestParseSystemFileStatusesPhases(t *testing.T) {
+	for _, test := range []struct {
+		pair             string
+		staged, unstaged bool
+	}{
+		{"M ", true, false}, {" M", false, true}, {"MM", true, true}, {"??", false, true},
+		{"DD", false, true}, {"AU", false, true}, {"UD", false, true}, {"UA", false, true},
+		{"DU", false, true}, {"AA", false, true}, {"UU", false, true},
+	} {
+		status := parseSystemFileStatuses([]byte(test.pair + " file.txt\x00"))["file.txt"]
+		if status.Staged != test.staged || status.Unstaged != test.unstaged {
+			t.Errorf("status %q has the wrong phases: %#v", test.pair, status)
+		}
 	}
 }
 

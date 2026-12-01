@@ -41,6 +41,10 @@ func registerFileManagerRoutes(app *fiber.App, cfg *utils.AppConfig, logger *zap
 	base := "/api/v1/projects/:projectId/files"
 	app.Get(base+"/scopes", ctrl.handleListScopes)
 	app.Get(base+"/changes", ctrl.handleListChanges)
+	app.Post(base+"/changes/stage", ctrl.handleStageChanges)
+	app.Post(base+"/changes/unstage", ctrl.handleUnstageChanges)
+	app.Post(base+"/changes/discard", ctrl.handleDiscardChanges)
+	app.Post(base+"/changes/commit", ctrl.handleCommitChanges)
 	app.Get(base+"/changes-summary", ctrl.handleChangesSummary)
 	app.Get(base+"/list", ctrl.handleList)
 	app.Get(base+"/statuses", ctrl.handleStatuses)
@@ -48,6 +52,8 @@ func registerFileManagerRoutes(app *fiber.App, cfg *utils.AppConfig, logger *zap
 	app.Get(base+"/preview", ctrl.handlePreview)
 	app.Get(base+"/diff", ctrl.handleDiff)
 	app.Get(base+"/content", ctrl.handleContent)
+	app.Put(base+"/content", ctrl.handleWriteTextFile)
+	app.Post(base+"/create", ctrl.handleCreateFile)
 	app.Post(base+"/directories", ctrl.handleCreateDirectory)
 	app.Post(base+"/rename", ctrl.handleRename)
 	app.Post(base+"/copy", ctrl.handleCopy)
@@ -233,6 +239,10 @@ func (c *fileManagerController) handlePreview(ctx *fiber.Ctx) error {
 	if err != nil {
 		return c.writeError(ctx, err)
 	}
+	return writeFilePreview(ctx, item, projectID, scopeID, path)
+}
+
+func writeFilePreview(ctx *fiber.Ctx, item *filemanager.PreviewResult, projectID, scopeID, path string) error {
 	resp := h.NewItemResponse(struct {
 		*filemanager.PreviewResult
 		InlineURL   string `json:"inlineUrl"`
@@ -250,13 +260,75 @@ func (c *fileManagerController) handleDiff(ctx *fiber.Ctx) error {
 	projectID := strings.TrimSpace(ctx.Params("projectId"))
 	scopeID := ctx.Query("scopeId")
 	path := ctx.Query("path")
-	item, err := c.service.Diff(ctx.UserContext(), projectID, scopeID, path)
+	item, err := c.service.DiffWithTarget(ctx.UserContext(), projectID, scopeID, path, ctx.Query("target"))
 	if err != nil {
 		return c.writeError(ctx, err)
 	}
 	resp := h.NewItemResponse(item)
 	resp.Status = http.StatusOK
 	return ctx.Status(http.StatusOK).JSON(resp)
+}
+
+func (c *fileManagerController) handleStageChanges(ctx *fiber.Ctx) error {
+	return c.handleIndexChanges(ctx, true)
+}
+
+func (c *fileManagerController) handleUnstageChanges(ctx *fiber.Ctx) error {
+	return c.handleIndexChanges(ctx, false)
+}
+
+func (c *fileManagerController) handleIndexChanges(ctx *fiber.Ctx, stage bool) error {
+	projectID := strings.TrimSpace(ctx.Params("projectId"))
+	var body struct {
+		ScopeID string   `json:"scopeId"`
+		Paths   []string `json:"paths"`
+		All     bool     `json:"all"`
+	}
+	if err := ctx.BodyParser(&body); err != nil {
+		return fiber.NewError(http.StatusBadRequest, "invalid request body")
+	}
+	var err error
+	if stage {
+		err = c.service.StageChanges(ctx.UserContext(), projectID, body.ScopeID, body.Paths, body.All)
+	} else {
+		err = c.service.UnstageChanges(ctx.UserContext(), projectID, body.ScopeID, body.Paths, body.All)
+	}
+	if err != nil {
+		return c.writeError(ctx, err)
+	}
+	return ctx.Status(http.StatusOK).JSON(h.NewMessageResponse("ok"))
+}
+
+func (c *fileManagerController) handleDiscardChanges(ctx *fiber.Ctx) error {
+	projectID := strings.TrimSpace(ctx.Params("projectId"))
+	var body struct {
+		ScopeID string   `json:"scopeId"`
+		Paths   []string `json:"paths"`
+	}
+	if err := ctx.BodyParser(&body); err != nil {
+		return fiber.NewError(http.StatusBadRequest, "invalid request body")
+	}
+	if err := c.service.DiscardChanges(ctx.UserContext(), projectID, body.ScopeID, body.Paths); err != nil {
+		return c.writeError(ctx, err)
+	}
+	return ctx.Status(http.StatusOK).JSON(h.NewMessageResponse("ok"))
+}
+
+func (c *fileManagerController) handleCommitChanges(ctx *fiber.Ctx) error {
+	projectID := strings.TrimSpace(ctx.Params("projectId"))
+	var body struct {
+		ScopeID   string `json:"scopeId"`
+		Message   string `json:"message"`
+		StageAll  bool   `json:"stageAll"`
+		NoGpgSign bool   `json:"noGpgSign"`
+	}
+	if err := ctx.BodyParser(&body); err != nil {
+		return fiber.NewError(http.StatusBadRequest, "invalid request body")
+	}
+	if err := c.service.CommitChanges(ctx.UserContext(), projectID, body.ScopeID, body.Message, body.StageAll, body.NoGpgSign); err != nil {
+		return c.writeError(ctx, err)
+	}
+	return ctx.Status(http.StatusOK).JSON(h.NewMessageResponse("ok"))
 }
 
 func (c *fileManagerController) handleContent(ctx *fiber.Ctx) error {
@@ -279,6 +351,43 @@ func (c *fileManagerController) handleContent(ctx *fiber.Ctx) error {
 	ctx.Set(fiber.HeaderContentDisposition, fmt.Sprintf("%s; filename=%q", disposition, info.Name()))
 	ctx.Set("X-File-Path", normalizedPath)
 	return ctx.SendFile(filePath, false)
+}
+
+func (c *fileManagerController) handleCreateFile(ctx *fiber.Ctx) error {
+	projectID := strings.TrimSpace(ctx.Params("projectId"))
+	var body struct {
+		ScopeID    string `json:"scopeId"`
+		ParentPath string `json:"parentPath"`
+		Name       string `json:"name"`
+		Content    string `json:"content"`
+	}
+	if err := ctx.BodyParser(&body); err != nil {
+		return fiber.NewError(http.StatusBadRequest, "invalid request body")
+	}
+	item, err := c.service.CreateFile(ctx.UserContext(), projectID, body.ScopeID, body.ParentPath, body.Name, body.Content)
+	if err != nil {
+		return c.writeError(ctx, err)
+	}
+	resp := h.NewItemResponse(item)
+	resp.Status = http.StatusCreated
+	return ctx.Status(http.StatusCreated).JSON(resp)
+}
+
+func (c *fileManagerController) handleWriteTextFile(ctx *fiber.Ctx) error {
+	projectID := strings.TrimSpace(ctx.Params("projectId"))
+	var body struct {
+		ScopeID string `json:"scopeId"`
+		Path    string `json:"path"`
+		Content string `json:"content"`
+	}
+	if err := ctx.BodyParser(&body); err != nil {
+		return fiber.NewError(http.StatusBadRequest, "invalid request body")
+	}
+	item, err := c.service.WriteTextFile(ctx.UserContext(), projectID, body.ScopeID, body.Path, body.Content)
+	if err != nil {
+		return c.writeError(ctx, err)
+	}
+	return writeFilePreview(ctx, item, projectID, body.ScopeID, body.Path)
 }
 
 func (c *fileManagerController) handleCreateDirectory(ctx *fiber.Ctx) error {

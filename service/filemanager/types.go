@@ -44,6 +44,8 @@ const (
 type GitStatus struct {
 	Kind         GitStatusKind `json:"kind"`
 	PreviousPath string        `json:"previousPath,omitempty"`
+	Staged       bool          `json:"staged,omitempty"`
+	Unstaged     bool          `json:"unstaged,omitempty"`
 }
 
 type Scope struct {

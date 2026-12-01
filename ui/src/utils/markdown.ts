@@ -312,6 +312,62 @@ export function renderHighlightedCodeBlock(
   );
 }
 
+/**
+ * Highlight code lines cleanly for line-numbered code & diff viewers,
+ * returning one safe HTML string per line while preserving multi-line syntax state.
+ */
+export function highlightCodeLines(value: string, lang?: string): string[] {
+  const normalizedLanguage = normalizeLanguage(lang);
+  const rawLines = value.split(/\r?\n/);
+  if (!normalizedLanguage || rawLines.length > 5000) {
+    return rawLines.map(line => escapeHtml(line));
+  }
+  try {
+    const highlighted = hljs.highlight(value, {
+      language: normalizedLanguage,
+      ignoreIllegals: true,
+    }).value;
+    // Split while reopening any open highlight spans across line boundaries.
+    const out: string[] = [];
+    const openStack: string[] = [];
+    for (const rawLine of highlighted.split(/\r?\n/)) {
+      const prefix = openStack.join('');
+      const tagRegex = /<span\b[^>]*>|<\/span>/g;
+      let match: RegExpExecArray | null;
+      while ((match = tagRegex.exec(rawLine))) {
+        if (match[0] === '</span>') {
+          openStack.pop();
+        } else {
+          openStack.push(match[0]);
+        }
+      }
+      const suffix = '</span>'.repeat(openStack.length);
+      out.push(prefix + rawLine + suffix);
+    }
+    return out;
+  } catch {
+    return rawLines.map(line => escapeHtml(line));
+  }
+}
+
+export function highlightSingleCodeLine(line: string, lang?: string): string {
+  if (!line) {
+    return '';
+  }
+  const normalizedLanguage = normalizeLanguage(lang);
+  if (!normalizedLanguage || line.length > 2000) {
+    return escapeHtml(line);
+  }
+  try {
+    return hljs.highlight(line, {
+      language: normalizedLanguage,
+      ignoreIllegals: true,
+    }).value;
+  } catch {
+    return escapeHtml(line);
+  }
+}
+
 function createMarkdownRenderer(options: RenderMarkdownOptions = {}) {
   const renderer = new Marked({
     async: false,

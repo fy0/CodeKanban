@@ -226,6 +226,7 @@
           :project-id="projectId"
           :is-active="activeTab === 'changes'"
           @summary-change="handleChangesPanelSummaryChange"
+          @open-in-files="handleOpenChangeInFiles"
         />
       </div>
       <div v-show="activeTab === 'files'" class="tab-pane files-pane">
@@ -263,6 +264,7 @@ import { useProjectStore } from '@/stores/project';
 import { useSettingsStore } from '@/stores/settings';
 import { useTerminalStore } from '@/stores/terminal';
 import { useWebSessionStore } from '@/stores/webSession';
+import { useFileManagerStore } from '@/stores/fileManager';
 import {
   chooseGitChangesScope,
   formatGitChangesBadgeDelta,
@@ -314,6 +316,7 @@ const projectStore = useProjectStore();
 const settingsStore = useSettingsStore();
 const terminalStore = useTerminalStore();
 const webSessionStore = useWebSessionStore();
+const fileManagerStore = useFileManagerStore();
 const { terminalShortcut } = storeToRefs(settingsStore);
 
 function normalizeWorkspaceTab(value: unknown): WorkspaceTab {
@@ -901,6 +904,14 @@ function handleChangesPanelSummaryChange(summary: GitChangesBadgeSummary | null)
   }
   changesBadgeSummary.value = summary;
   changesSummaryScopeId.value = summary?.scopeId ?? '';
+}
+
+function handleOpenChangeInFiles(payload: { scopeId: string; path: string }) {
+  if (!props.projectId || !payload.path) {
+    return;
+  }
+  fileManagerStore.requestFileOpen(props.projectId, payload);
+  activateTab('files');
 }
 
 function startChangesSummaryTimer() {

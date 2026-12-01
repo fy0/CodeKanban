@@ -330,6 +330,18 @@ export const useFileManagerStore = defineStore('fileManager', () => {
     await refreshProject(projectId);
   }
 
+  async function createFile(
+    projectId: string,
+    scopeId: string,
+    parentPath: string,
+    name: string,
+    content = ''
+  ) {
+    const entry = await fileManagerApi.createFile(projectId, scopeId, parentPath, name, content);
+    await refreshProject(projectId);
+    return entry;
+  }
+
   async function renameEntry(projectId: string, scopeId: string, path: string, newName: string) {
     await fileManagerApi.rename(projectId, scopeId, path, newName);
     await refreshProject(projectId);
@@ -960,6 +972,7 @@ export const useFileManagerStore = defineStore('fileManager', () => {
     loadDirectory,
     refreshProject,
     createDirectory,
+    createFile,
     renameEntry,
     copyEntries,
     moveEntries,

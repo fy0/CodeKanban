@@ -20,7 +20,11 @@ export type FileManagerPreviewKind =
 export interface FileManagerGitStatus {
   kind: FileManagerGitStatusKind;
   previousPath?: string;
+  staged?: boolean;
+  unstaged?: boolean;
 }
+
+export type FileManagerDiffTarget = 'head' | 'staged' | 'unstaged';
 
 export interface FileManagerScope {
   id: string;
@@ -123,7 +127,7 @@ export interface FileManagerDiffResult {
   reason?: string;
   previousPath?: string;
   diffText?: string;
-  comparedTo: 'HEAD';
+  comparedTo: 'HEAD' | 'INDEX' | string;
 }
 
 export interface FileManagerArchiveJob {

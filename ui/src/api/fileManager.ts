@@ -7,6 +7,7 @@ import type {
   FileManagerChangesResult,
   FileManagerChangesSummaryResult,
   FileManagerDiffResult,
+  FileManagerDiffTarget,
   FileManagerEntry,
   FileManagerListResult,
   FileManagerPreviewResult,
@@ -300,10 +301,18 @@ export const fileManagerApi = {
     return item;
   },
 
-  async diff(projectId: string, scopeId: string, path: string): Promise<FileManagerDiffResult> {
+  async diff(
+    projectId: string,
+    scopeId: string,
+    path: string,
+    target: FileManagerDiffTarget = 'head'
+  ): Promise<FileManagerDiffResult> {
     const params = new URLSearchParams();
     params.set('scopeId', scopeId);
     params.set('path', path);
+    if (target && target !== 'head') {
+      params.set('target', target);
+    }
     const payload =
       (await http
         .Get<
@@ -315,6 +324,102 @@ export const fileManagerApi = {
       throw new Error('failed to load file diff');
     }
     return item;
+  },
+
+  async createFile(
+    projectId: string,
+    scopeId: string,
+    parentPath: string,
+    name: string,
+    content = ''
+  ): Promise<FileManagerEntry> {
+    const payload =
+      (await http
+        .Post<ItemResponse<FileManagerEntry>>(`/projects/${projectId}/files/create`, {
+          scopeId,
+          parentPath,
+          name,
+          content,
+        })
+        .send()) ?? {};
+    const item = extractItem<FileManagerEntry>(payload);
+    if (!item) {
+      throw new Error('failed to create file');
+    }
+    return item;
+  },
+
+  async writeContent(
+    projectId: string,
+    scopeId: string,
+    path: string,
+    content: string
+  ): Promise<FileManagerPreviewResult> {
+    const payload =
+      (await http
+        .Put<ItemResponse<FileManagerPreviewResult>>(`/projects/${projectId}/files/content`, {
+          scopeId,
+          path,
+          content,
+        })
+        .send()) ?? {};
+    const item = extractItem<FileManagerPreviewResult>(payload);
+    if (!item) {
+      throw new Error('failed to save file');
+    }
+    return item;
+  },
+
+  async stageChanges(
+    projectId: string,
+    scopeId: string,
+    options: { paths?: string[]; all?: boolean }
+  ): Promise<void> {
+    await http
+      .Post(`/projects/${projectId}/files/changes/stage`, {
+        scopeId,
+        paths: options.paths ?? [],
+        all: options.all === true,
+      })
+      .send();
+  },
+
+  async unstageChanges(
+    projectId: string,
+    scopeId: string,
+    options: { paths?: string[]; all?: boolean }
+  ): Promise<void> {
+    await http
+      .Post(`/projects/${projectId}/files/changes/unstage`, {
+        scopeId,
+        paths: options.paths ?? [],
+        all: options.all === true,
+      })
+      .send();
+  },
+
+  async discardChanges(projectId: string, scopeId: string, paths: string[]): Promise<void> {
+    await http
+      .Post(`/projects/${projectId}/files/changes/discard`, {
+        scopeId,
+        paths,
+      })
+      .send();
+  },
+
+  async commitChanges(
+    projectId: string,
+    scopeId: string,
+    options: { message: string; stageAll?: boolean; noGpgSign?: boolean }
+  ): Promise<void> {
+    await http
+      .Post(`/projects/${projectId}/files/changes/commit`, {
+        scopeId,
+        message: options.message,
+        stageAll: options.stageAll === true,
+        noGpgSign: options.noGpgSign === true,
+      })
+      .send();
   },
 
   buildContentUrl(

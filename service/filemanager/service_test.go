@@ -12,6 +12,7 @@ import (
 
 	"code-kanban/model"
 	"code-kanban/utils"
+	"code-kanban/utils/git"
 
 	goGit "github.com/go-git/go-git/v6"
 	"github.com/go-git/go-git/v6/config"
@@ -541,7 +542,7 @@ func TestDiffReturnsUnifiedPatchAndStatusReasons(t *testing.T) {
 	if untrackedResult.Available {
 		t.Fatalf("expected untracked diff to be unavailable: %#v", untrackedResult)
 	}
-	if untrackedResult.Reason != "untracked" {
+	if untrackedResult.Reason != "untracked" || untrackedResult.ComparedTo != "HEAD" {
 		t.Fatalf("unexpected untracked reason: %#v", untrackedResult)
 	}
 
@@ -557,6 +558,137 @@ func TestDiffReturnsUnifiedPatchAndStatusReasons(t *testing.T) {
 	}
 	if !strings.Contains(deletedResult.DiffText, "--- a/docs/guide.md") {
 		t.Fatalf("deleted diff text missing old path: %s", deletedResult.DiffText)
+	}
+}
+
+func TestCreateAndWriteTextFile(t *testing.T) {
+	t.Cleanup(initFileManagerTestDB(t))
+	repoDir := initFileManagerGitRepo(t)
+	projectID := seedFileManagerProjectScope(t, repoDir)
+	service, err := NewService(Config{DataDir: t.TempDir()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	created, err := service.CreateFile(ctx, projectID, "", "docs/.", "draft.txt", "initial")
+	if err != nil || created.Path != "docs/draft.txt" || created.PreviewKind != PreviewKindText || created.Size != 7 {
+		t.Fatalf("CreateFile = %#v, %v", created, err)
+	}
+	if _, err := service.CreateFile(ctx, projectID, "", "docs", "draft.txt", "overwrite"); !errors.Is(err, errTargetExists) {
+		t.Fatalf("CreateFile duplicate error = %v", err)
+	}
+	filePath := filepath.Join(repoDir, "docs", "draft.txt")
+	if err := os.Chmod(filePath, 0o660); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(filePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := service.WriteTextFile(ctx, projectID, "", `docs\draft.txt`, "edited")
+	if err != nil || preview.TextContent != "edited" || preview.Entry.Path != created.Path {
+		t.Fatalf("WriteTextFile = %#v, %v", preview, err)
+	}
+	after, err := os.Stat(filePath)
+	if err != nil || after.Mode().Perm() != before.Mode().Perm() {
+		t.Fatalf("file info after write = %v, %v", after, err)
+	}
+	if _, err := service.WriteTextFile(ctx, projectID, "", "docs", "no"); !errors.Is(err, errUnsupportedEntry) {
+		t.Fatalf("WriteTextFile directory error = %v", err)
+	}
+	if _, err := service.WriteTextFile(ctx, projectID, "", ".git/config", "no"); !errors.Is(err, errProtectedPath) {
+		t.Fatalf("WriteTextFile protected path error = %v", err)
+	}
+}
+
+func TestScopedChangesAndDiffTargets(t *testing.T) {
+	ctx := context.Background()
+	if !git.ProbeSystemGit(ctx, false).Available {
+		t.Skip("requires system Git")
+	}
+	previous := git.CurrentEngineSettings()
+	git.ConfigureEngines(git.EngineSettings{Read: git.EnginePreferenceSystem, Write: git.EnginePreferenceSystem, Executable: previous.Executable})
+	t.Cleanup(func() { git.ConfigureEngines(previous) })
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Cleanup(initFileManagerTestDB(t))
+	repoDir := initFileManagerGitRepo(t)
+	projectID := seedFileManagerProjectScope(t, repoDir)
+	service, err := NewService(Config{DataDir: t.TempDir()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(repoDir, path), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("README.md", "staged\n")
+	if err := service.StageChanges(ctx, projectID, "", []string{"docs/../README.md"}, false); err != nil {
+		t.Fatal(err)
+	}
+	write("README.md", "working\n")
+	for _, test := range []struct {
+		target, comparedTo, want, absent string
+	}{
+		{"", "HEAD", "+working", "+staged"},
+		{"staged", "HEAD", "+staged", "+working"},
+		{" Unstaged ", "INDEX", "+working", "+staged"},
+	} {
+		result, err := service.DiffWithTarget(ctx, projectID, "", "README.md", test.target)
+		if err != nil || !result.Available || result.ComparedTo != test.comparedTo ||
+			!strings.Contains(result.DiffText, test.want) || strings.Contains(result.DiffText, test.absent) ||
+			result.Status == nil || !result.Status.Staged || !result.Status.Unstaged {
+			t.Fatalf("DiffWithTarget(%q) = %#v, %v", test.target, result, err)
+		}
+	}
+	if err := service.UnstageChanges(ctx, projectID, "", []string{"README.md"}, false); err != nil {
+		t.Fatal(err)
+	}
+	result, err := service.DiffWithTarget(ctx, projectID, "", "README.md", "staged")
+	if err != nil || result.Available || result.Reason != "clean" || result.Status == nil || result.Status.Staged || !result.Status.Unstaged {
+		t.Fatalf("staged diff after unstage = %#v, %v", result, err)
+	}
+
+	write("added.txt", "added\n")
+	if err := service.StageChanges(ctx, projectID, "", nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(repoDir, "scratch"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write("scratch/draft.txt", "untracked\n")
+	write("keep.txt", "untracked\n")
+	if err := service.DiscardChanges(ctx, projectID, "", []string{"../outside"}); err == nil {
+		t.Fatal("discard accepted traversal")
+	}
+	if err := service.DiscardChanges(ctx, projectID, "", []string{".git/config"}); !errors.Is(err, errProtectedPath) {
+		t.Fatalf("discard protected path error = %v", err)
+	}
+	if err := service.DiscardChanges(ctx, projectID, "", []string{"README.md", "added.txt", "scratch"}); err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(filepath.Join(repoDir, "README.md"))
+	if err != nil || string(content) != "# Repo\n" {
+		t.Fatalf("discarded README = %q, %v", content, err)
+	}
+	for _, path := range []string{"added.txt", "scratch"} {
+		if _, err := os.Stat(filepath.Join(repoDir, path)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected %s to be removed, stat returned %v", path, err)
+		}
+	}
+	write("README.md", "committed\n")
+	if err := service.StageChanges(ctx, projectID, "", []string{"README.md"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.CommitChanges(ctx, projectID, "", "commit selected", false, true); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := service.ListChanges(ctx, projectID, "", ListChangesOptions{WithStats: boolRef(false)})
+	if err != nil || len(changes.Entries) != 1 || changes.Entries[0].Path != "keep.txt" ||
+		changes.Entries[0].Status.Staged || !changes.Entries[0].Status.Unstaged {
+		t.Fatalf("changes after scoped commit = %#v, %v", changes, err)
 	}
 }
 
