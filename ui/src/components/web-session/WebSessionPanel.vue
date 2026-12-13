@@ -1,6 +1,21 @@
 <template>
   <div class="web-session-panel" :style="webSessionStyleVars">
     <WebSessionCompletionNotifier />
+    <DefineSubAgentMenu>
+      <WebSessionSubAgentMenu
+        v-if="hasKnownSubAgents && currentRealSession"
+        :key="currentRealSession.id"
+        :session-id="currentRealSession.id"
+        :cwd="currentRealSession.cwd"
+        :agents="knownSubAgents"
+        :active-agents="displayLiveState.activeSubAgents ?? []"
+        :blocks="liveBlocks"
+        :show-reasoning="showWebSessionReasoning"
+        :is-active="props.isActive"
+        @open-tool="openCommandExecutionDetail"
+        @open-attachment="openAttachmentPreview"
+      />
+    </DefineSubAgentMenu>
     <DefineContextUsageContent>
       <div v-if="contextUsageIndicator" class="context-usage-popover">
         <div class="context-usage-popover__header">
@@ -922,11 +937,20 @@
                       : t('common.loading')
                   }}
                 </div>
+                <div
+                  v-else-if="hasKnownSubAgents && historyMeta.hasMore && !getCurrentTimelineEdgeWindow()"
+                  class="history-loading"
+                >
+                  <n-button size="tiny" quaternary @click="loadEarlierMainHistory">
+                    {{ t('webSession.subAgentEarlier') }}
+                  </n-button>
+                </div>
 
                 <div
                   v-if="
                     visibleBlocks.length === 0 &&
-                    filteredTimelineBlocks.length === 0 &&
+                    !historyMeta.hasMore &&
+                    visibleBlocks.length === 0 &&
                     !historyMeta.loading &&
                     historyMeta.hydrationState === 'ready' &&
                     currentRealSession?.syncState !== 'syncing'
@@ -1050,6 +1074,11 @@
                         {{ t('terminal.nextUserMessage') }}
                       </n-tooltip>
                     </span>
+                    <WebSessionSubAgentAvatar
+                      v-if="timelineSubAgent(item)"
+                      class="item-agent-avatar"
+                      :thread-id="item.sourceThreadId || ''"
+                    />
                     <span
                       class="item-role"
                       :class="{
@@ -2091,6 +2120,7 @@
                 </button>
               </div>
 
+              <SubAgentMenu />
               <button
                 type="button"
                 class="composer-icon-btn composer-icon-btn-mobile composer-mobile-panel-toggle"
@@ -2464,75 +2494,7 @@
                         </button>
                       </div>
                     </n-popover>
-                    <n-popover
-                      v-if="hasKnownSubAgents"
-                      trigger="click"
-                      placement="top-end"
-                      :show-arrow="true"
-                    >
-                      <template #trigger>
-                        <button
-                          type="button"
-                          class="composer-sub-agent-trigger"
-                          :class="{ 'is-idle': !hasActiveSubAgents }"
-                          :title="subAgentTriggerTitle"
-                          :aria-label="subAgentTriggerTitle"
-                        >
-                          <span
-                            v-if="hasActiveSubAgents"
-                            class="composer-sub-agent-trigger-pulse"
-                          ></span>
-                          <span class="composer-sub-agent-trigger-count">{{
-                            activeSubAgentCount
-                          }}</span>
-                        </button>
-                      </template>
-                      <div class="live-sub-agent-popover">
-                        <div class="live-sub-agent-popover-title">
-                          {{
-                            t('webSession.subAgentPopoverTitle', {
-                              active: activeSubAgentCount,
-                              recent: subAgentPopover.recentCount,
-                            })
-                          }}
-                        </div>
-                        <div class="live-sub-agent-list">
-                          <button
-                            v-for="agent in subAgentPopover.items"
-                            :key="agent.id"
-                            type="button"
-                            class="live-sub-agent-item"
-                            :class="{
-                              'is-active': subAgentPopover.activeIds.has(agent.id),
-                            }"
-                            :aria-label="`${t('webSession.subAgentLocate')}: ${agent.title}`"
-                            @click="locateSubAgent(agent)"
-                          >
-                            <span class="live-sub-agent-dot"></span>
-                            <div class="live-sub-agent-copy">
-                              <div class="live-sub-agent-title" :title="agent.title">
-                                {{ agent.title }}
-                                <span class="live-sub-agent-status">{{
-                                  subAgentStatusLabel(agent.status)
-                                }}</span>
-                              </div>
-                              <div
-                                class="live-sub-agent-summary"
-                                :title="
-                                  subAgentLatestActivitySummary(agent) ||
-                                  subAgentFallbackSummary(agent)
-                                "
-                              >
-                                {{
-                                  subAgentLatestActivitySummary(agent) ||
-                                  subAgentFallbackSummary(agent)
-                                }}
-                              </div>
-                            </div>
-                          </button>
-                        </div>
-                      </div>
-                    </n-popover>
+                    <SubAgentMenu v-if="!isMobile" />
                     <n-popover
                       trigger="click"
                       placement="top-end"
@@ -3691,7 +3653,6 @@ import {
   type WebSessionPendingInput,
   type WebSessionScheduledInput,
   type WebSessionSubAgent,
-  type WebSessionSubAgentStatus,
   type WebSessionUserInputOption,
   type WebSessionUserInputQuestion,
 } from '@/stores/webSession';
@@ -3749,6 +3710,10 @@ import WebSessionMessageEditDialog from '@/components/web-session/WebSessionMess
 import WebSessionMobileSessionDrawer from '@/components/web-session/WebSessionMobileSessionDrawer.vue';
 import WebSessionScheduledSendDialog from '@/components/web-session/WebSessionScheduledSendDialog.vue';
 import WebSessionReasoningSummary from '@/components/web-session/WebSessionReasoningSummary.vue';
+import WebSessionSubAgentAvatar from './WebSessionSubAgentAvatar.vue';
+import WebSessionSubAgentMenu from './WebSessionSubAgentMenu.vue';
+import { isActiveTimelineTool, isReasoningBlock, useWebSessionTimelineRows } from './useWebSessionTimelineRows';
+import { belongsToMainTimeline } from './webSessionSubAgentTimeline';
 import WebSessionApprovalHistory from '@/components/web-session/WebSessionApprovalHistory.vue';
 import WebSessionApprovalActions from '@/components/web-session/WebSessionApprovalActions.vue';
 import WebSessionInteractionCard from '@/components/web-session/WebSessionInteractionCard.vue';
@@ -3756,8 +3721,6 @@ import WebSessionInteractionReceipt from '@/components/web-session/WebSessionInt
 import {
   getWebSessionInteractionKind,
   isWebSessionPendingInteraction,
-  prepareWebSessionInteractionRows,
-  withWebSessionPendingInteraction,
 } from '@/components/web-session/webSessionInteractionTimeline';
 import WebSessionStreamingMarkdown from '@/components/web-session/WebSessionStreamingMarkdown.vue';
 import WebSessionSidebar from '@/components/web-session/WebSessionSidebar.vue';
@@ -3863,14 +3826,7 @@ import {
 import { resolveWebSessionAttachmentPreviewMode } from '@/components/web-session/webSessionAttachmentPreview';
 import {
   loadWebSessionCompactToolDetail,
-  projectWebSessionVisibleTimelineBlocks,
 } from '@/components/web-session/webSessionCompactTimeline';
-import {
-  findLatestSubAgentActivityBlock,
-  isTransportRetryActivityText,
-  subAgentActivitySummary,
-} from '@/components/web-session/webSessionSubAgentActivity';
-import { resolveWebSessionSubAgentPopover } from '@/components/web-session/webSessionSubAgentPopover';
 import { resolveWebSessionTimelineSubAgent } from '@/components/web-session/webSessionTimelineRole';
 import { useWebSessionConversationSearch } from '@/components/web-session/useWebSessionConversationSearch';
 import {
@@ -4349,6 +4305,7 @@ const showMobileTabSelector = ref(false);
 const mobileTabSelectorSource = ref<MobileTabSelectorSource>('header');
 const showQuickInputPopover = ref(false);
 const showContextUsagePopover = ref(false);
+const [DefineSubAgentMenu, SubAgentMenu] = createReusableTemplate();
 const [DefineContextUsageContent, ContextUsageContent] = createReusableTemplate();
 const workTimingCalculationLoading = ref(false);
 const workTimingCalculationError = ref('');
@@ -5608,38 +5565,13 @@ function handleWebSessionWindowPageShow() {
   scheduleWebSessionCatchUp('window-pageshow');
 }
 
-function isReasoningBlock(block: WebSessionBlock) {
-  if (!block.tool) {
-    return false;
-  }
-  return (
-    normalizeToolKindValue(block.tool.kind) === 'reasoning' ||
-    normalizeToolKindValue(String(block.tool.meta?.kind ?? '')) === 'reasoning'
-  );
-}
-
-function hasReasoningContent(block: WebSessionBlock) {
-  if (!isReasoningBlock(block)) {
-    return false;
-  }
-  return Boolean(block.tool?.output?.trim());
-}
-
-function isCodexReasoningBlock(block: WebSessionBlock) {
-  return currentSession.value?.agent === 'codex' && isReasoningBlock(block);
-}
-
-/**
- * Pi turns routinely emit reasoning plus tool calls without any assistant text,
- * so Pi thinking is surfaced even while the global "show AI reasoning" switch is
- * off. It reuses the same low-key disclosure header as Codex rather than a card.
- */
 function isPiReasoningBlock(block: WebSessionBlock) {
   return currentSession.value?.agent === 'pi' && isReasoningBlock(block);
 }
 
 function isReasoningDisclosureBlock(block: WebSessionBlock) {
-  return isCodexReasoningBlock(block) || isPiReasoningBlock(block);
+  const agent = currentSession.value?.agent;
+  return (agent === 'codex' || agent === 'pi') && isReasoningBlock(block);
 }
 
 function isReasoningStreaming(block: WebSessionBlock) {
@@ -5717,7 +5649,6 @@ const {
   isImageViewTool,
   getImageViewDisplayName,
   getImageViewDisplayPath,
-  normalizeToolKindValue,
   isCompactToolKind,
   compactToolLabel,
   isCompactTool,
@@ -6060,11 +5991,7 @@ const devinQuota = computed(() => {
   };
 });
 
-function subAgentStatusLabel(status: WebSessionSubAgentStatus) {
-  return t(`webSession.subAgentStatus.${status}`);
-}
-
-function timelineSubAgent(item: WebSessionBlock) {
+function timelineSubAgent(item: { sourceThreadId?: string | null }) {
   return resolveWebSessionTimelineSubAgent(
     item.sourceThreadId,
     currentRealSession.value?.nativeSessionId,
@@ -6088,7 +6015,9 @@ const pendingUserInput = computed(() =>
 const latestPlanBlock = computed(() => {
   for (let index = blocks.value.length - 1; index >= 0; index -= 1) {
     const block = blocks.value[index];
-    if (block?.kind === 'tool' && block.tool && isPlanTool(block.tool)) return block;
+    if (block?.kind === 'tool' && block.tool && isPlanTool(block.tool) && !timelineSubAgent(block)) {
+      return block;
+    }
   }
   return null;
 });
@@ -6121,94 +6050,30 @@ type InteractionAttempt = {
 const interactionAttempts = ref<Record<string, InteractionAttempt>>({});
 const stoppingInteraction = ref('');
 
-function shouldRenderToolBlockInTimeline(block: WebSessionBlock) {
-  if (block.kind !== 'tool' || !block.tool) {
-    return true;
+function shouldRenderTimelineBlock(block: WebSessionBlock) {
+  if (isPlanChoiceRequestBlock(block)) {
+    return isWebSessionPendingInteraction(block, 'user_input', timelinePendingUserInput.value);
   }
-  if (isInteractiveDynamicTool(block.tool)) {
+  if (isLegacyPlanApproval(block) && isWebSessionPendingInteraction(block, 'approval', pendingApproval.value)) {
     return false;
   }
-  if (isReasoningBlock(block)) {
-    // Codex and Pi thinking share the disclosure header, which renders nothing
-    // without text — keep empty reasoning rows out of the timeline entirely.
-    return hasReasoningContent(block);
-  }
-  const activeToolGroupId = liveState.value.tool?.groupId || '';
-  const activeToolId = liveState.value.tool?.id || '';
-  const blockGroupId = block.tool.commandGroup?.id || '';
-  if (
-    liveState.value.running &&
-    block.tool.status === 'running' &&
-    ((activeToolGroupId && blockGroupId === activeToolGroupId) ||
-      (activeToolId && block.tool.id === activeToolId))
-  ) {
-    return shouldShowToolPendingPlaceholder(block.tool);
-  }
-  return true;
+  if (block.kind !== 'tool' || !block.tool) return true;
+  if (isInteractiveDynamicTool(block.tool)) return false;
+  return !isActiveTimelineTool(block.tool, liveState.value) || shouldShowToolPendingPlaceholder(block.tool);
 }
 
-const filteredTimelineBlocks = computed(() =>
-  timelineBlocks.value.filter(block => {
-    if (!showWebSessionReasoning.value && isReasoningBlock(block) && !isPiReasoningBlock(block)) {
-      return false;
-    }
-    if (
-      isPlanChoiceRequestBlock(block) &&
-      !isWebSessionPendingInteraction(block, 'user_input', timelinePendingUserInput.value)
-    ) {
-      return false;
-    }
-    if (
-      isLegacyPlanApproval(block) &&
-      isWebSessionPendingInteraction(block, 'approval', pendingApproval.value)
-    ) {
-      return false;
-    }
-    if (!shouldRenderToolBlockInTimeline(block)) {
-      return false;
-    }
-    return true;
-  })
-);
-const interactionFallbacks = computed<{ sessionId: string; rows: WebSessionBlock[] }>(previous => {
-  const sessionId = currentRealSession.value?.id ?? '';
-  const sourceRows = prepareWebSessionInteractionRows(liveBlocks.value);
-  const sourceKeys = new Set(sourceRows.map(block => block.key));
-  const retained =
-    previous?.sessionId === sessionId
-      ? previous.rows.filter(block => !sourceKeys.has(block.key))
-      : [];
-  const withApproval = withWebSessionPendingInteraction(
-    [...sourceRows, ...retained],
-    'approval',
-    timelinePendingApproval.value
-  );
-  const withInput = withWebSessionPendingInteraction(
-    withApproval,
-    'user_input',
-    timelinePendingUserInput.value
-  );
-  return { sessionId, rows: withInput.filter(block => !sourceKeys.has(block.key)) };
+const { visibleBlocks, pendingTimelineInteraction } = useWebSessionTimelineRows({
+  session: currentRealSession,
+  liveBlocks,
+  timelineBlocks,
+  pendingApproval: timelinePendingApproval,
+  pendingUserInput: timelinePendingUserInput,
+  showReasoning: showWebSessionReasoning,
+  isHistoryWindow: () => !!getCurrentTimelineEdgeWindow(),
+  belongsToMain: block =>
+    belongsToMainTimeline(block, timelineSubAgent(block), hasKnownSubAgents.value),
+  shouldRender: shouldRenderTimelineBlock,
 });
-const visibleBlocks = computed(() => {
-  const rows = prepareWebSessionInteractionRows(filteredTimelineBlocks.value);
-  if (!getCurrentTimelineEdgeWindow() && interactionFallbacks.value.rows.length) {
-    const keys = new Set(rows.map(row => row.key));
-    for (const fallback of interactionFallbacks.value.rows) {
-      if (keys.has(fallback.key)) continue;
-      const index = rows.findIndex(row => row.timestamp > fallback.timestamp);
-      rows.splice(index < 0 ? rows.length : index, 0, fallback);
-    }
-  }
-  return projectWebSessionVisibleTimelineBlocks(rows, currentSession.value?.agent);
-});
-const pendingTimelineInteraction = computed(() =>
-  visibleBlocks.value.find(
-    block =>
-      isWebSessionPendingInteraction(block, 'approval', timelinePendingApproval.value) ||
-      isWebSessionPendingInteraction(block, 'user_input', timelinePendingUserInput.value)
-  )
-);
 const showPendingInteractionLocator = computed(() =>
   Boolean(
     pendingTimelineInteraction.value ||
@@ -6242,6 +6107,7 @@ const {
   currentSession: currentRealSession,
   visibleBlocks,
   allBlocks: blocks,
+  includeRemoteMatch: match => !timelineSubAgent(match),
   isActive: () => props.isActive,
   translate: t,
   onOpen: () => {
@@ -6625,17 +6491,6 @@ const isOptimisticExecuteFeedbackActive = computed(
 const displayLiveState = computed(() =>
   resolveOptimisticWebSessionLiveState(liveState.value, currentSubmitEntry.value)
 );
-const activeSubAgents = computed(() => displayLiveState.value.activeSubAgents ?? []);
-const activeSubAgentCount = computed(
-  () => displayLiveState.value.activeSubAgentCount ?? activeSubAgents.value.length
-);
-const hasActiveSubAgents = computed(() => activeSubAgentCount.value > 0);
-const subAgentPopover = computed(() =>
-  resolveWebSessionSubAgentPopover(knownSubAgents.value, activeSubAgents.value)
-);
-const subAgentTriggerTitle = computed(() =>
-  t('webSession.liveSubAgentCount', { count: activeSubAgentCount.value })
-);
 const isSubmittingPlanExecution = computed(() => currentSubmitEntry.value?.kind === 'execute_plan');
 const isAwaitingRuntimeDelayed = computed(
   () =>
@@ -6974,6 +6829,17 @@ async function loadEarlierTimelineSearchHistory(sessionId: string) {
   const nextMeta = webSessionStore.getHistoryMeta(sessionId);
   return nextMeta.beforeCursor !== previousCursor || nextMeta.hasMore !== meta.hasMore;
 }
+async function loadEarlierMainHistory() {
+  const id = currentRealSession.value?.id;
+  if (!id) return;
+  try {
+    await loadEarlierTimelineSearchHistory(id);
+  } catch {
+    pendingHistoryAnchor.value = null;
+    message.error(t('webSession.subAgentHistoryError'));
+  }
+}
+
 function setTimelineBlockRef(element: unknown, block: WebSessionBlock) {
   if (element instanceof HTMLElement) {
     timelineBlockElements.set(block.key, element);
@@ -7187,30 +7053,6 @@ function scrollToTimelineBlock(
     top: Math.max(0, targetTop),
     behavior,
   });
-}
-
-async function locateSubAgent(agent: WebSessionSubAgent) {
-  await nextTick();
-  const target = findLatestSubAgentActivityBlock(visibleBlocks.value, agent.id);
-  if (target) {
-    scrollToTimelineBlock(target.key);
-    return;
-  }
-  message.info(t('webSession.subAgentNoTimelineActivity'));
-}
-
-function subAgentLatestActivitySummary(agent: WebSessionSubAgent) {
-  const target = findLatestSubAgentActivityBlock(timelineBlocks.value, agent.id);
-  if (target) {
-    return subAgentActivitySummary(target);
-  }
-  return isTransportRetryActivityText(agent.summary) ? '' : agent.summary;
-}
-
-function subAgentFallbackSummary(agent: WebSessionSubAgent) {
-  return agent.status === 'pending_init' || agent.status === 'running'
-    ? t('webSession.liveSubAgentNoSummary')
-    : t('webSession.subAgentNoSummary');
 }
 
 const timelineUserMessageEditTitle = computed(() =>
@@ -13416,11 +13258,7 @@ function toggleToolExpanded(tool: NonNullable<WebSessionBlock['tool']>) {
  * stable frame instead of stretching the timeline.
  */
 function isReasoningDisclosureExpanded(tool: NonNullable<WebSessionBlock['tool']>) {
-  const claimed = expandedTools.value[tool.id];
-  if (claimed !== undefined) {
-    return claimed;
-  }
-  return false;
+  return expandedTools.value[tool.id] ?? false;
 }
 
 function toggleReasoningDisclosure(tool: NonNullable<WebSessionBlock['tool']>) {
@@ -13476,7 +13314,7 @@ function toolStateLabel(tool: { status: 'running' | 'done' | 'error' }) {
 function timelineRoleLabel(item: WebSessionBlock) {
   const agent = timelineSubAgent(item);
   if (agent) {
-    return t('webSession.timelineAgentRole', { name: agent.title });
+    return agent.title;
   }
   if (item.kind === 'user') {
     return t('terminal.user');
@@ -18383,7 +18221,8 @@ watch(
   }
 );
 
-watch(timelineContentVersion, async () => {
+// A page containing only child activity still advances the main history cursor.
+watch([timelineContentVersion, () => historyMeta.value.beforeCursor], async () => {
   const viewport = timelineScrollRef.value;
   const previousKey = pendingInteractionTimelineAnchor?.requestKey;
   const resolving = Boolean(

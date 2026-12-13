@@ -6,29 +6,25 @@ export function isTransportRetryActivityText(value: string) {
   return reconnectProgressPattern.test(value.trim());
 }
 
-export function isSubAgentActivityBlock(block: WebSessionBlock) {
-  return !(
-    (block.itemType === 'note' &&
-      String(block.payload?.code ?? '').trim() === 'transport_retrying') ||
-    isTransportRetryActivityText(block.text)
-  );
+export function isSubAgentNotice(block: WebSessionBlock) {
+  return block.itemType === 'sub_agent_activity' || block.itemType === 'sub_agent_state';
 }
 
-export function findLatestSubAgentActivityBlock(
-  blocks: readonly WebSessionBlock[],
-  threadId: string
-) {
-  const normalizedThreadId = threadId.trim();
-  if (!normalizedThreadId) {
-    return undefined;
-  }
-  return [...blocks]
-    .reverse()
-    .find(
-      block =>
-        String(block.sourceThreadId ?? '').trim() === normalizedThreadId &&
-        isSubAgentActivityBlock(block)
-    );
+export function subAgentStoredSummary(value: string) {
+  const summary = value.trim();
+  return isTransportRetryActivityText(summary) ||
+    /^Agent .+ (?:started|received input|was interrupted|activity)$/i.test(summary)
+    ? ''
+    : summary;
+}
+
+export function isSubAgentActivityBlock(block: WebSessionBlock) {
+  return !(
+    isSubAgentNotice(block) ||
+    (block.itemType === 'note' &&
+      String(block.payload?.code ?? '').trim() === 'transport_retrying') ||
+    (block.kind === 'system' && isTransportRetryActivityText(block.text))
+  );
 }
 
 export function subAgentActivitySummary(block: WebSessionBlock) {
@@ -36,6 +32,10 @@ export function subAgentActivitySummary(block: WebSessionBlock) {
     const kind = String(block.tool.kind ?? block.tool.meta?.kind ?? '')
       .trim()
       .toLowerCase();
+    if (kind === 'command_execution' || kind === 'commandexecution') {
+      const command = activityRecord(block.tool.input)?.command;
+      if (typeof command === 'string' && command.trim()) return command.trim();
+    }
     if (kind === 'file_change') {
       const input = activityRecord(block.tool.input);
       const directPath = activityPath(input);

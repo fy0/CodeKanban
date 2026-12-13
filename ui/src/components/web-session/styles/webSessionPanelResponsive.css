@@ -162,11 +162,6 @@
     gap: 6px;
   }
 
-  .composer-config.is-mobile .composer-sub-agent-trigger {
-    min-width: 26px;
-    height: 26px;
-    padding: 0 8px 0 7px;
-  }
 }
 
 @media (max-width: 640px) {

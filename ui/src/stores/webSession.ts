@@ -8043,6 +8043,7 @@ export const useWebSessionStore = defineStore('web-session', () => {
   async function fetchHistoryWindow(
     sessionId: string,
     options?: {
+      sourceThreadId?: string;
       beforeCursor?: string;
       afterCursor?: string;
       limit?: number;

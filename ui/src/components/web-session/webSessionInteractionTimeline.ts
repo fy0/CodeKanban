@@ -37,6 +37,22 @@ function interactionKey(kind: WebSessionInteractionKind, requestId: string, time
   return `interaction:${kind}:${requestId}:${timestamp}`;
 }
 
+function matchesApprovalTime(left: number, right: number) {
+  // A snapshot can identify the same request at lower precision than the event.
+  return Math.floor(left / 1000) === Math.floor(right / 1000);
+}
+
+export function hasWebSessionApprovalRow(rows: WebSessionBlock[], fallback: WebSessionBlock) {
+  if (fallback.detail?.type !== 'approval_request') return false;
+  const id = getWebSessionInteractionRequestId(fallback);
+  return rows.some(
+    row =>
+      row.detail?.type === 'approval_request' &&
+      getWebSessionInteractionRequestId(row) === id &&
+      matchesApprovalTime(row.timestamp, fallback.timestamp)
+  );
+}
+
 export function isWebSessionPendingInteraction(
   block: WebSessionBlock,
   kind: WebSessionInteractionKind,
@@ -48,7 +64,10 @@ export function isWebSessionPendingInteraction(
       block.detail?.type === `${kind}_request` &&
       (block.id === pending.id ||
         (getWebSessionInteractionRequestId(block) === pending.itemId &&
-          (!pending.requestedAt || !block.timestamp || pending.requestedAt === block.timestamp)))
+          (!pending.requestedAt ||
+            !block.timestamp ||
+            pending.requestedAt === block.timestamp ||
+            (kind === 'approval' && matchesApprovalTime(block.timestamp, pending.requestedAt)))))
   );
 }
 

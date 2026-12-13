@@ -52,6 +52,50 @@ func TestHistoryAfterPagesForwardFromStart(t *testing.T) {
 	assertForwardHistoryPage(t, last, []int64{5}, false, "", 5)
 }
 
+func TestThreadHistoryFiltersBeforeCountingAndPaging(t *testing.T) {
+	cleanup := initTestDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	project := seedProject(t)
+	session := seedWebSession(t, project.ID, "Child history", 1000)
+	other := seedWebSession(t, project.ID, "Different session", 1000)
+	manager, err := NewManager(Config{DataDir: t.TempDir()}, zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index, thread := range []string{"A", "B", "A", "root", "A", "A"} {
+		sessionID := session.ID
+		if index == 5 {
+			sessionID = other.ID
+		}
+		_, err := manager.appendHistoryItem(ctx, sessionID, HistoryItem{
+			ID: fmt.Sprintf("thread-item-%d", index), SourceThreadID: ptr(thread),
+			Kind: "assistant", ItemType: "agent_message", Text: thread,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	last, err := manager.ThreadHistory(ctx, session.ID, " A ", 2, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertForwardHistoryPage(t, last, []int64{3, 5}, false, "", 3)
+	if !last.HasMore || last.BeforeCursor != "3" {
+		t.Fatalf("unexpected backward cursor: %#v", last)
+	}
+	earlier, err := manager.ThreadHistory(ctx, session.ID, "A", 2, ptr(int64(3)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertForwardHistoryPage(t, earlier, []int64{1}, false, "", 3)
+	forward, err := manager.ThreadHistory(ctx, session.ID, "A", 1, nil, ptr(int64(1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertForwardHistoryPage(t, forward, []int64{3}, true, "3", 3)
+}
+
 func assertForwardHistoryPage(
 	t *testing.T,
 	window HistoryWindow,

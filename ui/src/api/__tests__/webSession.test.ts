@@ -402,6 +402,18 @@ describe('webSessionApi.history', () => {
     getMethodMock.mockReset();
   });
 
+  it('scopes history pagination to the selected sub-agent thread', async () => {
+    getMethodMock.mockReturnValue({ send: vi.fn().mockResolvedValue({ item: { items: [] } }) });
+    await webSessionApi.history('project-1', 'session-1', {
+      sourceThreadId: 'child/1',
+      beforeCursor: '21',
+      limit: 80,
+    });
+    expect(getMethodMock).toHaveBeenCalledWith(
+      '/projects/project-1/web-sessions/session-1/history?sourceThreadId=child%2F1&beforeCursor=21&limit=80'
+    );
+  });
+
   it('requests the first chronological page with an after cursor at zero', async () => {
     const sendMock = vi.fn().mockResolvedValue({
       item: {

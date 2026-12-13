@@ -1,216 +1,170 @@
-import { readFileSync } from 'node:fs';
-import { computed, ref } from 'vue';
-import ts from 'typescript';
+import { ref } from 'vue';
 import { describe, expect, it } from 'vitest';
-import {
-  isWebSessionPendingInteraction,
-  prepareWebSessionInteractionRows,
-  withWebSessionPendingInteraction,
-} from '../webSessionInteractionTimeline';
 
-const panelSource = readFileSync(new URL('../WebSessionPanel.vue', import.meta.url), 'utf8');
-const setupSource = panelSource.split('<script setup lang="ts">')[1]!.split('</script>')[0]!;
-const parsedSource = ts.createSourceFile('panel.ts', setupSource, ts.ScriptTarget.Latest, true);
-const selectedNames = new Set([
-  'liveState',
-  'pendingApproval',
-  'pendingUserInput',
-  'latestPlanBlock',
-  'latestPlanToolId',
-  'inlinePlanChoice',
-  'timelinePendingApproval',
-  'timelinePendingUserInput',
-  'shouldRenderToolBlockInTimeline',
-  'filteredTimelineBlocks',
-  'interactionFallbacks',
-  'visibleBlocks',
-]);
-const initializationSource = parsedSource.statements
-  .flatMap(statement => {
-    if (ts.isFunctionDeclaration(statement) && selectedNames.has(statement.name?.text ?? '')) {
-      return [statement.getText(parsedSource)];
-    }
-    if (!ts.isVariableStatement(statement)) {
-      return [];
-    }
-    if (statement.getText(parsedSource).includes('= useWebSessionConversationSearch(')) {
-      return ['captureVisibleBlocks(visibleBlocks.value);'];
-    }
-    return statement.declarationList.declarations.some(
-      declaration => ts.isIdentifier(declaration.name) && selectedNames.has(declaration.name.text)
-    )
-      ? [statement.getText(parsedSource)]
-      : [];
-  })
-  .join('\n');
-const compiledSource = ts.transpileModule(initializationSource, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-}).outputText;
+import type {
+  WebSessionApprovalState,
+  WebSessionBlock,
+  WebSessionUserInputState,
+} from '@/stores/webSession';
+import { isActiveTimelineTool, useWebSessionTimelineRows } from '../useWebSessionTimelineRows';
 
-function timelineDependencies(rows: unknown[]) {
-  const blocks = ref(rows);
+function row(id: string, changes: Partial<WebSessionBlock> = {}): WebSessionBlock {
   return {
-    blocks,
-    liveBlocks: blocks,
-    timelineBlocks: blocks,
-    getCurrentTimelineEdgeWindow: () => null,
-    isPlanTool: () => false,
-    isLegacyPlanApproval: () => false,
-    isWebSessionPendingInteraction,
-    prepareWebSessionInteractionRows,
-    withWebSessionPendingInteraction,
+    id,
+    key: id,
+    orderIndex: 1,
+    kind: 'system',
+    itemType: 'note',
+    text: '',
+    timestamp: 1000,
+    attachments: [],
+    ...changes,
   };
 }
 
-describe('WebSessionPanel initialization with cached tools', () => {
-  it.each([false, true])(
-    'keeps the pending question in the timeline once (source ID: %s)',
-    hasSourceId => {
-      const question = {
-        id: 'row-1',
-        key: 'row-1',
-        kind: 'system',
-        sourceItemId: hasSourceId ? 'question-1' : undefined,
-        detail: { type: 'user_input_request' },
-      };
-      const pending = ref<{ itemId: string } | null>({
-        itemId: hasSourceId ? 'question-1' : 'row-1',
-      });
-      const otherQuestion = {
-        id: 'other',
-        key: 'other',
-        kind: 'system',
-        detail: { type: 'user_input_request' },
-      };
-      const asyncQuestion = {
-        id: 'async',
-        key: 'async',
-        kind: 'assistant',
-        detail: { type: 'async_user_input_request' },
-      };
-      let initialBlocks: unknown;
-      const dependencies = {
-        computed,
-        currentRealSession: ref({ id: 'session-1' }),
-        currentSession: ref({ agent: 'codex' }),
-        webSessionStore: {
-          getLiveState: () => ({ running: false }),
-          getPendingApproval: () => null,
-          getPendingUserInput: () => pending.value,
-        },
-        ...timelineDependencies([question, otherQuestion, asyncQuestion]),
-        showWebSessionReasoning: ref(true),
-        isInteractiveDynamicTool: () => false,
-        isReasoningBlock: () => false,
-        isPlanChoiceRequestBlock: () => false,
-        shouldShowToolPendingPlaceholder: () => false,
-        projectWebSessionVisibleTimelineBlocks: (blocks: unknown) => blocks,
-        captureVisibleBlocks: (blocks: unknown) => {
-          initialBlocks = blocks;
-        },
-      };
-      const initialize = new Function(
-        ...Object.keys(dependencies),
-        compiledSource + '\nreturn visibleBlocks;'
-      );
-      const visible = initialize(...Object.values(dependencies));
-      const rows = prepareWebSessionInteractionRows([
-        question,
-        otherQuestion,
-        asyncQuestion,
-      ] as never);
-      expect(initialBlocks).toEqual(rows);
-      pending.value = null;
-      expect(visible.value).toEqual(rows);
+function approval(itemId: string): WebSessionApprovalState {
+  return {
+    id: itemId,
+    itemId,
+    kind: 'command',
+    actionable: true,
+    stale: false,
+    requestedAt: 1000,
+    command: 'echo hello',
+    prompt: 'Allow command?',
+  };
+}
+
+function timeline(initial: WebSessionBlock[]) {
+  const session = ref({ id: 'session-1', agent: 'codex' });
+  const blocks = ref(initial);
+  const showReasoning = ref(false);
+  const pendingApproval = ref<WebSessionApprovalState | null>(null);
+  const pendingUserInput = ref<WebSessionUserInputState | null>(null);
+  const { visibleBlocks, pendingTimelineInteraction } = useWebSessionTimelineRows({
+    session,
+    liveBlocks: blocks,
+    timelineBlocks: blocks,
+    pendingApproval,
+    pendingUserInput,
+    belongsToMain: block => block.sourceThreadId !== 'child',
+    showReasoning,
+    isHistoryWindow: () => false,
+    shouldRender: () => true,
+  });
+  return {
+    session,
+    blocks,
+    pendingApproval,
+    pendingUserInput,
+    pendingTimelineInteraction,
+    showReasoning,
+    ids: () => visibleBlocks.value.map(block => block.id),
+  };
+}
+
+describe('timeline rows available to conversation search', () => {
+  it('replaces a seconds-precision approval snapshot with its history row', () => {
+    const view = timeline([]);
+    view.pendingApproval.value = approval('call-1');
+    expect(view.ids()).toEqual(['call-1']);
+    const history = row('history-1', {
+      sourceItemId: 'call-1',
+      timestamp: 1220,
+      detail: { type: 'approval_request', command: 'echo hello', prompt: 'Allow command?' },
+    });
+    view.blocks.value = [
+      row('earlier', { timestamp: 900 }),
+      row('other', { sourceItemId: 'call-2', timestamp: 1220, detail: history.detail }),
+    ];
+    expect(view.ids()).toEqual(['earlier', 'call-1', 'other']);
+    view.blocks.value = [history];
+    expect(view.ids()).toEqual(['history-1']);
+    expect(view.pendingTimelineInteraction.value?.id).toBe('history-1');
+    view.pendingApproval.value = null;
+    expect(view.ids()).toEqual(['history-1']);
+    expect(view.pendingTimelineInteraction.value).toBeUndefined();
+  });
+
+  it('keeps a missing request after resolution until its history arrives or the session changes', () => {
+    const view = timeline([row('first')]);
+    view.pendingApproval.value = approval('pending');
+    expect(view.ids()).toEqual(['first', 'pending']);
+    view.pendingApproval.value = null;
+    expect(view.ids()).toEqual(['first', 'pending']);
+    view.session.value = { id: 'session-2', agent: 'codex' };
+    expect(view.ids()).toEqual(['first']);
+  });
+
+  it.each(['approval', 'user_input'] as const)(
+    'keeps a child %s visible only while pending',
+    kind => {
+      const view = timeline([
+        row('child-request', {
+          sourceThreadId: 'child',
+          detail: { type: kind === 'approval' ? 'approval_request' : 'user_input_request' },
+        }),
+      ]);
+      const pending = approval('child-request');
+      if (kind === 'approval') view.pendingApproval.value = pending;
+      else view.pendingUserInput.value = { ...pending, questions: [] };
+      expect(view.ids()).toEqual(['child-request']);
+      view.pendingApproval.value = null;
+      view.pendingUserInput.value = null;
+      expect(view.ids()).toEqual([]);
     }
   );
 
-  it.each([false, true])(
-    'initializes timeline dependencies before search (running: %s)',
-    running => {
-      const cachedBlock = {
-        key: 'tool-1',
-        kind: 'tool',
-        tool: { id: 'tool-1', status: running ? 'running' : 'completed' },
-      };
-      let visibleBlocks: unknown;
-      const dependencies = {
-        computed,
-        currentRealSession: ref({ id: 'session-1' }),
-        currentSession: ref({ agent: 'codex' }),
-        webSessionStore: {
-          getLiveState: () => ({ running, tool: { id: 'tool-1' } }),
-          getPendingApproval: () => null,
-          getPendingUserInput: () => null,
-        },
-        ...timelineDependencies([cachedBlock]),
-        showWebSessionReasoning: ref(true),
-        isInteractiveDynamicTool: () => false,
-        isReasoningBlock: () => false,
-        isPlanChoiceRequestBlock: () => false,
-        shouldShowToolPendingPlaceholder: () => false,
-        projectWebSessionVisibleTimelineBlocks: (blocks: unknown) => blocks,
-        captureVisibleBlocks: (blocks: unknown) => {
-          visibleBlocks = blocks;
-        },
-      };
-
-      const initialize = new Function(...Object.keys(dependencies), compiledSource);
-      expect(() => initialize(...Object.values(dependencies))).not.toThrow();
-      expect(visibleBlocks).toEqual(running ? [] : [cachedBlock]);
+  it.each([undefined, 'question-1'])(
+    'matches a pending question once with source ID %s',
+    sourceItemId => {
+      const view = timeline([
+        row('row-1', { sourceItemId, detail: { type: 'user_input_request' } }),
+        row('other', { detail: { type: 'user_input_request' } }),
+        row('async', {
+          kind: 'assistant',
+          text: 'question',
+          detail: { type: 'async_user_input_request' },
+        }),
+      ]);
+      view.pendingUserInput.value = { ...approval(sourceItemId ?? 'row-1'), questions: [] };
+      expect(view.ids()).toEqual(['row-1', 'other', 'async']);
+      expect(view.pendingTimelineInteraction.value?.id).toBe('row-1');
+      view.pendingUserInput.value = null;
+      expect(view.ids()).toEqual(['row-1', 'other', 'async']);
     }
   );
 
-  it.each([null, 'approval-1', 'approval-other'])(
-    'initializes cached approval history before search (pending: %s)',
-    pendingItemId => {
-      const message = { key: 'message-1', kind: 'message' };
-      const approval = {
-        id: 'approval-1',
-        key: 'approval-1',
-        kind: 'system',
-        sourceItemId: 'approval-1',
-        timestamp: 1,
-        detail: { type: 'approval_request' },
-      };
-      const pending = ref(pendingItemId ? { itemId: pendingItemId, requestedAt: 1 } : null);
-      const currentRealSession = ref<{ id: string } | null>({ id: 'session-1' });
-      let initialBlocks: unknown;
-      const dependencies = {
-        computed,
-        currentRealSession,
-        currentSession: ref({ agent: 'codex' }),
-        webSessionStore: {
-          getLiveState: () => ({ running: false }),
-          getPendingApproval: () => pending.value,
-          getPendingUserInput: () => null,
-        },
-        ...timelineDependencies([message, approval]),
-        showWebSessionReasoning: ref(true),
-        isInteractiveDynamicTool: () => false,
-        isReasoningBlock: () => false,
-        isPlanChoiceRequestBlock: () => false,
-        shouldShowToolPendingPlaceholder: () => false,
-        projectWebSessionVisibleTimelineBlocks: (blocks: unknown) => blocks,
-        captureVisibleBlocks: (blocks: unknown) => {
-          initialBlocks = blocks;
-        },
-      };
-      const initialize = new Function(
-        ...Object.keys(dependencies),
-        compiledSource + '\nreturn visibleBlocks;'
-      );
-      const visible = initialize(...Object.values(dependencies));
-      const rows = prepareWebSessionInteractionRows([message, approval] as never);
-      expect(initialBlocks).toEqual(
-        pendingItemId === 'approval-other'
-          ? [...rows, expect.objectContaining({ sourceItemId: 'approval-other' })]
-          : rows
-      );
-      pending.value = { itemId: 'approval-1', requestedAt: 1 };
-      expect(visible.value.slice(0, 2)).toEqual(rows);
-      currentRealSession.value = null;
-      expect(visible.value).toEqual(rows);
-    }
-  );
+  it('shows non-empty Pi reasoning and folds adjacent tools even with reasoning disabled', () => {
+    const tool = (name: string, kind: string, output: string) =>
+      row(name, { kind: 'tool', tool: { id: name, name, kind, output, status: 'done' } });
+    const view = timeline([
+      tool('empty', 'reasoning', '  '),
+      tool('thought', 'reasoning', 'Inspect files'),
+      tool('read', 'dynamic_tool_call', 'read'),
+      tool('list', 'dynamic_tool_call', 'list'),
+    ]);
+    expect(view.ids()).toEqual(['read', 'list']);
+    view.session.value.agent = 'pi';
+    expect(view.ids()).toHaveLength(2);
+    expect(view.ids()[0]).toBe('thought');
+    view.session.value.agent = 'codex';
+    view.showReasoning.value = true;
+    expect(view.ids()).toEqual(['thought', 'read', 'list']);
+  });
+
+  it('distinguishes an active group from an unrelated or completed cached tool', () => {
+    const tool = { id: 'old', name: 'shell', status: 'running' as const };
+    const live = {
+      running: true,
+      phase: 'tool' as const,
+      updatedAt: 1,
+      tool: { id: 'new', name: 'shell', groupId: 'commands' },
+    };
+    const grouped = { ...tool, commandGroup: { id: 'commands', count: 2 } };
+    expect(isActiveTimelineTool(grouped, live)).toBe(true);
+    expect(isActiveTimelineTool(tool, live)).toBe(false);
+    expect(isActiveTimelineTool({ ...tool, id: 'new' }, live)).toBe(true);
+    expect(isActiveTimelineTool({ ...grouped, status: 'done' }, live)).toBe(false);
+  });
 });

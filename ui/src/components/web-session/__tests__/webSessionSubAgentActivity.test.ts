@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { WebSessionBlock } from '@/stores/webSession';
-import {
-  findLatestSubAgentActivityBlock,
-  isTransportRetryActivityText,
-  subAgentActivitySummary,
-} from '@/components/web-session/webSessionSubAgentActivity';
+import { subAgentActivityPreviews } from '../webSessionSubAgentTimeline';
 
 function block(input: Partial<WebSessionBlock> & Pick<WebSessionBlock, 'id' | 'orderIndex'>) {
   return {
@@ -50,11 +46,8 @@ describe('webSessionSubAgentActivity', () => {
       payload: { code: 'transport_retrying' },
     });
 
-    const latest = findLatestSubAgentActivityBlock([fileChange, retry], 'thread-child');
-
-    expect(latest).toBe(fileChange);
-    expect(subAgentActivitySummary(latest!)).toBe('ui/src/App.vue');
-    expect(isTransportRetryActivityText('Reconnecting... 1/5')).toBe(true);
+    const previews = subAgentActivityPreviews([fileChange, retry], ['thread-child'], true);
+    expect(previews.get('thread-child')).toBe('ui/src/App.vue');
   });
 
   it('only searches activity from the requested sub-agent', () => {
@@ -66,6 +59,7 @@ describe('webSessionSubAgentActivity', () => {
       text: 'other activity',
     });
 
-    expect(findLatestSubAgentActivityBlock([child, other], 'thread-child')).toBe(child);
+    const previews = subAgentActivityPreviews([child, other], ['thread-child'], true);
+    expect([...previews]).toEqual([['thread-child', 'child activity']]);
   });
 });

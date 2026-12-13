@@ -2399,23 +2399,22 @@ func (m *Manager) pendingApprovalSnapshot(record tables.WebSessionTable) *Pendin
 }
 
 func (m *Manager) History(ctx context.Context, sessionID string, limit int, beforeSeq *int64) (HistoryWindow, error) {
-	if _, err := m.GetSession(ctx, sessionID); err != nil {
-		return HistoryWindow{}, err
-	}
-	if limit <= 0 || limit > MaxHistoryWindow {
-		limit = DefaultHistoryWindow
-	}
-	return m.loadHistoryWindow(ctx, sessionID, limit, beforeSeq)
+	return m.ThreadHistory(ctx, sessionID, "", limit, beforeSeq, nil)
 }
 
 func (m *Manager) HistoryAfter(ctx context.Context, sessionID string, limit int, afterSeq int64) (HistoryWindow, error) {
+	return m.ThreadHistory(ctx, sessionID, "", limit, nil, &afterSeq)
+}
+
+// ThreadHistory pages one source thread, or the full session if threadID is empty.
+func (m *Manager) ThreadHistory(ctx context.Context, sessionID, threadID string, limit int, before, after *int64) (HistoryWindow, error) {
 	if _, err := m.GetSession(ctx, sessionID); err != nil {
 		return HistoryWindow{}, err
 	}
 	if limit <= 0 || limit > MaxHistoryWindow {
 		limit = DefaultHistoryWindow
 	}
-	return m.loadHistoryWindowAfter(ctx, sessionID, limit, afterSeq)
+	return m.loadThreadHistoryWindow(ctx, sessionID, strings.TrimSpace(threadID), limit, before, after)
 }
 
 func (m *Manager) RenameSession(ctx context.Context, sessionID, title string) (SessionSummary, error) {

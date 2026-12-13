@@ -786,12 +786,16 @@ export const webSessionApi = {
     projectId: string,
     sessionId: string,
     options?: {
+      sourceThreadId?: string;
       beforeCursor?: string;
       afterCursor?: string;
       limit?: number;
     }
   ): Promise<WebSessionHistoryWindow> {
     const params = new URLSearchParams();
+    if (options?.sourceThreadId) {
+      params.set('sourceThreadId', options.sourceThreadId);
+    }
     if (options?.beforeCursor) {
       params.set('beforeCursor', options.beforeCursor);
     }

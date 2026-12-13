@@ -409,11 +409,12 @@ func (c *webSessionController) registerHTTP(app *fiber.App, group *huma.Group) {
 	huma.Get(group, "/projects/{projectId}/web-sessions/{sessionId}/history", func(
 		ctx context.Context,
 		input *struct {
-			ProjectID    string `path:"projectId"`
-			SessionID    string `path:"sessionId"`
-			BeforeCursor string `query:"beforeCursor"`
-			AfterCursor  string `query:"afterCursor"`
-			Limit        int    `query:"limit" default:"80"`
+			ProjectID      string `path:"projectId"`
+			SessionID      string `path:"sessionId"`
+			SourceThreadID string `query:"sourceThreadId"`
+			BeforeCursor   string `query:"beforeCursor"`
+			AfterCursor    string `query:"afterCursor"`
+			Limit          int    `query:"limit" default:"80"`
 		},
 	) (*h.ItemResponse[websession.HistoryWindow], error) {
 		record, err := c.manager.GetSession(ctx, input.SessionID)
@@ -433,16 +434,15 @@ func (c *webSessionController) registerHTTP(app *fiber.App, group *huma.Group) {
 			}
 			beforeSeq = &value
 		}
-		var item websession.HistoryWindow
+		var afterSeq *int64
 		if afterCursor != "" {
-			afterSeq, parseErr := strconv.ParseInt(afterCursor, 10, 64)
+			value, parseErr := strconv.ParseInt(afterCursor, 10, 64)
 			if parseErr != nil {
 				return nil, huma.Error400BadRequest("invalid history cursor")
 			}
-			item, err = c.manager.HistoryAfter(ctx, input.SessionID, input.Limit, afterSeq)
-		} else {
-			item, err = c.manager.History(ctx, input.SessionID, input.Limit, beforeSeq)
+			afterSeq = &value
 		}
+		item, err := c.manager.ThreadHistory(ctx, input.SessionID, input.SourceThreadID, input.Limit, beforeSeq, afterSeq)
 		if err != nil {
 			return nil, huma.Error400BadRequest(err.Error())
 		}

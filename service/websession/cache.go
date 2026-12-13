@@ -8,6 +8,7 @@ import (
 	"mime"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -809,6 +810,15 @@ func (m *Manager) loadHistoryWindow(
 	limit int,
 	beforeOrder *int64,
 ) (HistoryWindow, error) {
+	return m.loadThreadHistoryWindow(ctx, sessionID, "", limit, beforeOrder, nil)
+}
+
+func (m *Manager) loadThreadHistoryWindow(
+	ctx context.Context,
+	sessionID, threadID string,
+	limit int,
+	beforeOrder, afterOrder *int64,
+) (HistoryWindow, error) {
 	db := model.GetReaderDB()
 	if db == nil {
 		return HistoryWindow{}, model.ErrDBNotInitialized
@@ -820,23 +830,25 @@ func (m *Manager) loadHistoryWindow(
 	query := db.WithContext(ctx).
 		Model(&tables.WebSessionItemTable{}).
 		Where("web_session_id = ?", sessionID)
-	if beforeOrder != nil {
-		query = query.Where("order_index < ?", *beforeOrder)
+	if threadID != "" {
+		query = query.Where("source_thread_id = ?", threadID)
 	}
 
 	var total int64
-	if err := db.WithContext(ctx).
-		Model(&tables.WebSessionItemTable{}).
-		Where("web_session_id = ?", sessionID).
-		Count(&total).Error; err != nil {
+	if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return HistoryWindow{}, err
 	}
 
+	if afterOrder != nil {
+		query = query.Where("order_index > ?", *afterOrder).Order("order_index ASC")
+	} else {
+		if beforeOrder != nil {
+			query = query.Where("order_index < ?", *beforeOrder)
+		}
+		query = query.Order("order_index DESC")
+	}
 	var rows []tables.WebSessionItemTable
-	if err := query.
-		Order("order_index DESC").
-		Limit(limit + 1).
-		Find(&rows).Error; err != nil {
+	if err := query.Limit(limit + 1).Find(&rows).Error; err != nil {
 		return HistoryWindow{}, err
 	}
 
@@ -845,54 +857,8 @@ func (m *Manager) loadHistoryWindow(
 		rows = rows[:limit]
 	}
 
-	items := make([]HistoryItem, 0, len(rows))
-	for index := len(rows) - 1; index >= 0; index-- {
-		items = append(items, mapHistoryItemRowWithSession(rows[index], sessionID))
-	}
-	items = dropSuppressedPiExtensionNotes(items)
-
-	return HistoryWindow{
-		Items:        items,
-		HasMore:      hasMore,
-		BeforeCursor: historyItemCursor(items, hasMore),
-		Total:        int(total),
-	}, nil
-}
-
-func (m *Manager) loadHistoryWindowAfter(
-	ctx context.Context,
-	sessionID string,
-	limit int,
-	afterOrder int64,
-) (HistoryWindow, error) {
-	db := model.GetReaderDB()
-	if db == nil {
-		return HistoryWindow{}, model.ErrDBNotInitialized
-	}
-	if limit <= 0 {
-		limit = DefaultHistoryWindow
-	}
-
-	var total int64
-	if err := db.WithContext(ctx).
-		Model(&tables.WebSessionItemTable{}).
-		Where("web_session_id = ?", sessionID).
-		Count(&total).Error; err != nil {
-		return HistoryWindow{}, err
-	}
-
-	var rows []tables.WebSessionItemTable
-	if err := db.WithContext(ctx).
-		Where("web_session_id = ? AND order_index > ?", sessionID, afterOrder).
-		Order("order_index ASC").
-		Limit(limit + 1).
-		Find(&rows).Error; err != nil {
-		return HistoryWindow{}, err
-	}
-
-	hasLater := len(rows) > limit
-	if hasLater {
-		rows = rows[:limit]
+	if afterOrder == nil {
+		slices.Reverse(rows)
 	}
 	items := make([]HistoryItem, 0, len(rows))
 	for _, row := range rows {
@@ -900,12 +866,15 @@ func (m *Manager) loadHistoryWindowAfter(
 	}
 	items = dropSuppressedPiExtensionNotes(items)
 
-	return HistoryWindow{
-		Items:       items,
-		HasLater:    hasLater,
-		AfterCursor: historyItemAfterCursor(items, hasLater),
-		Total:       int(total),
-	}, nil
+	window := HistoryWindow{Items: items, Total: int(total)}
+	if afterOrder != nil {
+		window.HasLater = hasMore
+		window.AfterCursor = historyItemAfterCursor(items, hasMore)
+	} else {
+		window.HasMore = hasMore
+		window.BeforeCursor = historyItemCursor(items, hasMore)
+	}
+	return window, nil
 }
 
 func (m *Manager) findHistoryItemByID(

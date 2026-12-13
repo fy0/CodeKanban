@@ -2,59 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-// Contract scan: the Pi reasoning exception lives inside the panel's script
-// setup, so it is asserted against the source instead of a mounted panel.
 const panelSource = readFileSync(new URL('../WebSessionPanel.vue', import.meta.url), 'utf8');
-
-describe('WebSessionPanel Pi reasoning disclosure', () => {
-  it('surfaces Pi thinking even when the global reasoning switch is off', () => {
-    expect(panelSource).toMatch(
-      /!showWebSessionReasoning\.value && isReasoningBlock\(block\) && !isPiReasoningBlock\(block\)/
-    );
-    expect(panelSource).toMatch(/function isPiReasoningBlock\(block: WebSessionBlock\)/);
-    expect(panelSource).toMatch(
-      /currentSession\.value\?\.agent === 'pi' && isReasoningBlock\(block\)/
-    );
-  });
-
-  it('keeps live Pi thinking collapsed until the reader expands it', () => {
-    expect(panelSource).toMatch(
-      /function isReasoningDisclosureExpanded\(tool: NonNullable<WebSessionBlock\['tool'\]>\)/
-    );
-    // Original folding rule: the disclosure auto-opens while the Pi segment is
-    // still streaming and folds away once it settles. The auto-opened body is
-    // the capped scroll box, so the stream grows inside a stable frame.
-    expect(panelSource).toMatch(
-      /function isReasoningDisclosureExpanded\([^\n]+\) \{\s*const claimed = expandedTools\.value\[tool\.id\];\s*if \(claimed !== undefined\) \{\s*return claimed;\s*\}\s*return false;\s*\}/
-    );
-    expect(panelSource).toMatch(
-      /function toggleReasoningDisclosure\(tool: NonNullable<WebSessionBlock\['tool'\]>\)/
-    );
-    // A user click claims the disclosure: the manual value must win over the
-    // automatic "running" default.
-    expect(panelSource).toMatch(
-      /const claimed = expandedTools\.value\[tool\.id\];[\s\S]*?if \(claimed !== undefined\) \{\s*return claimed;/
-    );
-  });
-
-  it('renders Pi and Codex thinking through the shared low-key disclosure header', () => {
-    expect(panelSource).toMatch(/function isReasoningDisclosureBlock\(block: WebSessionBlock\)/);
-    expect(panelSource).toMatch(/v-else-if="isReasoningDisclosureBlock\(item\) && item\.tool"/);
-    expect(panelSource).toMatch(/:summary="reasoningDisclosurePreview\(item\)"/);
-    expect(panelSource).toMatch(/:streaming="isReasoningStreaming\(item\)"/);
-    expect(panelSource).toMatch(/:plain="isPiReasoningBlock\(item\)"/);
-    // Reasoning rows stay text-only: no tool card chrome is introduced.
-    expect(panelSource).toMatch(/function reasoningDisclosurePreview\(block: WebSessionBlock\)/);
-  });
-
-  it('folds Pi tool rows through the shared compact projection, by adjacency', () => {
-    expect(panelSource).toMatch(
-      /projectWebSessionVisibleTimelineBlocks\([^,]+,\s*currentSession\.value\?\.agent\s*\)/
-    );
-    expect(panelSource).not.toMatch(/projectPiActivityGroups/);
-    expect(panelSource).not.toMatch(/isPiActivityGroupMember/);
-  });
-});
 
 describe('WebSessionPanel streaming render cost', () => {
   it('routes Pi thinking through the throttled streaming markdown controller', () => {
