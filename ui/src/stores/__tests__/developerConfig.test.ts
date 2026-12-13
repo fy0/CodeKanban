@@ -53,7 +53,30 @@ describe('developer config store', () => {
     expect(store.loaded).toBe(true);
   });
 
+  it('preserves cache settings and skips unsupported fields on older servers', async () => {
+    const renewal = { intervalSeconds: 900, sampleTimeoutSeconds: 30, failureBackoffSeconds: 480 };
+    getSendMock.mockResolvedValue({ item: { webSessionPromptCacheRenewal: renewal } });
+    const store = useDeveloperConfigStore();
+    const config = await store.load();
+
+    await store.update({ ...config, webSessionCodexClientName: 'codex-tui' });
+
+    expect(store.supportsAgyContextWindow).toBe(false);
+    expect(postMethodMock).toHaveBeenCalledWith(
+      '/system/developer-config/update',
+      expect.objectContaining({
+        webSessionCodexClientName: 'codex-tui',
+        webSessionPromptCacheRenewal: renewal,
+      })
+    );
+    expect(postMethodMock).toHaveBeenCalledWith(
+      '/system/developer-config/update',
+      expect.not.objectContaining({ webSessionAgyContextWindow: expect.anything() })
+    );
+  });
+
   it('updates the shared snapshot used by all mounted consumers', async () => {
+    getSendMock.mockResolvedValue({ item: { webSessionAgyContextWindow: 0 } });
     postSendMock.mockResolvedValue({ message: 'ok' });
     const store = useDeveloperConfigStore();
     const next = sanitizeDeveloperConfig({

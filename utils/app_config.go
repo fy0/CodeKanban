@@ -94,7 +94,7 @@ type DeveloperConfig struct {
 	WebSessionAgyDefaultPermissionLevel    string                             `json:"webSessionAgyDefaultPermissionLevel" yaml:"webSessionAgyDefaultPermissionLevel"`
 	WebSessionAutoRetryDefaults            WebSessionAutoRetryDefaultsConfig  `json:"webSessionAutoRetryDefaults" yaml:"webSessionAutoRetryDefaults"`
 	WebSessionActiveCallTimeout            WebSessionActiveCallTimeoutConfig  `json:"webSessionActiveCallTimeout" yaml:"webSessionActiveCallTimeout"`
-	WebSessionPromptCacheRenewal           WebSessionPromptCacheRenewalConfig `json:"webSessionPromptCacheRenewal" yaml:"webSessionPromptCacheRenewal"`
+	WebSessionPromptCacheRenewal           WebSessionPromptCacheRenewalConfig `json:"webSessionPromptCacheRenewal" yaml:"webSessionPromptCacheRenewal" required:"false"`
 }
 
 type WebSessionPromptCacheRenewalConfig struct {

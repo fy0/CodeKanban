@@ -1143,6 +1143,7 @@
                       </n-space>
                     </n-form-item>
                     <n-form-item
+                      v-if="developerConfigStore.supportsAgyContextWindow"
                       :label="t('webSession.agyContextWindowSetting')"
                       data-search-key="webSessionAgyContextWindow"
                     >
@@ -3419,7 +3420,8 @@ async function handleSaveDeveloperConfig() {
     message.success(t('common.saveSuccess'));
   } catch (error) {
     console.error('Failed to save developer config:', error);
-    message.error(t('common.saveFailed'));
+    const reason = error instanceof Error ? error.message : '';
+    message.error([t('common.saveFailed'), reason].filter(Boolean).join(' · '));
   }
 }
 
