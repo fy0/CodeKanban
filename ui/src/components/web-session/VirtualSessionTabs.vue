@@ -314,7 +314,7 @@ defineExpose({ scrollToActive });
   border: 1px solid var(--n-tab-border-color, var(--app-border, #e0e0e0));
   border-radius: min(var(--ck-radius, 4px), 4px) min(var(--ck-radius, 4px), 4px) 0 0;
   font-size: 13px;
-  line-height: 1;
+  line-height: 1.5;
   white-space: nowrap;
   transition:
     background-color 0.16s ease,
