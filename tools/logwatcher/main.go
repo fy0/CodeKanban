@@ -266,7 +266,7 @@ func main() {
 			encoded := log_watcher.EncodePathForClaude(path)
 			fmt.Printf("Original: %s\n", path)
 			fmt.Printf("Encoded:  %s\n", encoded)
-			fmt.Printf("Full path: C:\\Users\\test\\.claude\\projects\\%s\n", encoded)
+			fmt.Printf("Full path: C:\\Users\\demo\\.claude\\projects\\%s\n", encoded)
 
 		case "chat", "c":
 			// Show chat history from session file
@@ -286,7 +286,7 @@ func main() {
 			// Directly read a session file and show chat
 			if len(parts) < 2 {
 				fmt.Println("Usage: chatfile <path> [limit]")
-				fmt.Println("Example: chatfile C:\\Users\\test\\.claude\\projects\\D--codes-2025-aicode-kanban\\xxx.jsonl 20")
+				fmt.Println("Example: chatfile C:\\Users\\demo\\.claude\\projects\\D--workspace-codekanban\\xxx.jsonl 20")
 				continue
 			}
 			filePath := parts[1]

@@ -117,8 +117,8 @@ Use this when you want a short programmable remote verification loop without sti
 node --input-type=module <<'EOF'
 import { CodeKanbanClient } from '@codekanban/sdk';
 
-const baseURL = 'http://10.128.128.111:6112';
-const projectPath = '/home/dev/test1';
+const baseURL = 'http://192.0.2.10:3007';
+const projectPath = '/workspace/demo-project';
 const initialTask = 'Use the current directory as the project root. Keep the task short, ask structured questions only if needed, and do not do unrelated work.';
 
 const client = new CodeKanbanClient({ baseURL });
