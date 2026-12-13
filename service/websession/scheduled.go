@@ -281,7 +281,7 @@ func marshalScheduledMessagePayload(payload scheduledMessagePayload) string {
 }
 
 func scheduledContextWindowSnapshot(session tables.WebSessionTable) *int64 {
-	if normalizeAgent(Agent(session.Agent)) != AgentCodex {
+	if !supportsContextWindowSetting(Agent(session.Agent)) {
 		return nil
 	}
 	value := session.ContextWindowSetting

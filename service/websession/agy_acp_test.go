@@ -24,7 +24,24 @@ const agyTestSessionID = "agy-native"
 
 type agyTestFrame struct {
 	acpMessage
-	APIKey *string `json:"apiKey,omitempty"`
+	APIKey *string  `json:"apiKey,omitempty"`
+	Args   []string `json:"args,omitempty"`
+}
+
+func agyTestAuthStatePath() string {
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	geminiDir, _ := agyCommandFlagValue(os.Args, "gemini-dir", "gemini_dir")
+	if strings.TrimSpace(geminiDir) == "" || !filepath.IsAbs(geminiDir) {
+		geminiDir = filepath.Join(homeDir, ".gemini")
+	}
+	appDataDir, _ := agyCommandFlagValue(os.Args, "app-data-dir", "app_data_dir")
+	if strings.TrimSpace(appDataDir) == "" || filepath.IsAbs(appDataDir) {
+		appDataDir = agyDefaultAppDataDir
+	}
+	return filepath.Join(geminiDir, appDataDir, "cache", "acp-auth-state.json")
 }
 
 func TestAgyACPHelperProcess(t *testing.T) {
@@ -60,6 +77,7 @@ func TestAgyACPHelperProcess(t *testing.T) {
 			if key, ok := os.LookupEnv("GEMINI_API_KEY"); ok {
 				frame.APIKey = &key
 			}
+			frame.Args = append([]string(nil), os.Args...)
 		}
 		if err := log.Encode(frame); err != nil {
 			t.Fatal(err)
@@ -68,7 +86,7 @@ func TestAgyACPHelperProcess(t *testing.T) {
 		switch frame.Method {
 		case "initialize":
 			reply.Result = json.RawMessage(`{"protocolVersion":1}`)
-			if scenario == "catalog" || scenario == "v2" || scenario == "steer" {
+			if scenario == "catalog" || scenario == "v2" || scenario == "steer" || scenario == "auth-state-file" {
 				reply.Result = json.RawMessage(`{"protocolVersion":2}`)
 			}
 		case "session/resume":
@@ -81,12 +99,30 @@ func TestAgyACPHelperProcess(t *testing.T) {
 			if scenario == "auth-required" {
 				reply.Result = nil
 				reply.Error = &acpError{Code: -32000, Message: "login needed"}
+			} else if scenario == "auth-state-file" &&
+				strings.EqualFold(readAgyACPAuthStateMethod(agyTestAuthStatePath()), "gemini-api-key") &&
+				strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) == "" {
+				reply.Result = nil
+				reply.Error = &acpError{Code: -32000, Message: "Authentication required"}
 			} else {
 				reply.Result = agyTestSessionResult(scenario != "legacy-model")
 			}
 		case "session/set_config_option":
 			reply.Result = agyTestSessionResult(true)
-		case "authenticate", "session/set_model", "session/set_mode", "session/close":
+		case "authenticate":
+			if scenario == "auth-state-file" {
+				methodID := stringValue(decodeRawObject(frame.Params)["methodId"])
+				if methodID != "" {
+					statePath := agyTestAuthStatePath()
+					if err := os.MkdirAll(filepath.Dir(statePath), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(statePath, []byte(fmt.Sprintf(`{"methodId":%q}`, methodID)), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		case "session/set_model", "session/set_mode", "session/close":
 		case "session/cancel":
 			continue
 		case "session/prompt":

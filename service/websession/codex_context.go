@@ -131,29 +131,33 @@ type PiModelInfo struct {
 }
 
 type WebSessionRuntimeConfig struct {
-	Agents                  map[Agent]AgentCapability `json:"agents"`
-	CapabilitiesRefreshing  bool                      `json:"capabilitiesRefreshing"`
-	Model                   string                    `json:"model,omitempty"`
-	ContextWindowTokens     int64                     `json:"contextWindowTokens"`
-	CompactLimitTokens      int64                     `json:"compactLimitTokens"`
-	Source                  ContextWindowSource       `json:"source"`
-	Models                  []CodexModelInfo          `json:"models"`
-	DevinModels             []DevinModelInfo          `json:"devinModels"`
-	AgyModels               []AgyModelInfo            `json:"agyModels"`
-	PiModels                []PiModelInfo             `json:"piModels"`
-	CCRModels               []CCRModelInfo            `json:"ccrModels"`
-	HasCodex                bool                      `json:"hasCodex"`
-	HasClaudeCode           bool                      `json:"hasClaudeCode"`
-	CodexVersion            *string                   `json:"codexVersion,omitempty"`
-	HasPi                   bool                      `json:"hasPi"`
-	PiVersion               *string                   `json:"piVersion,omitempty"`
-	HasDevin                bool                      `json:"hasDevin"`
-	DevinVersion            *string                   `json:"devinVersion,omitempty"`
-	SupportsDevinWebSession bool                      `json:"supportsDevinWebSession"`
-	HasAgy                  bool                      `json:"hasAgy"`
-	AgyVersion              *string                   `json:"agyVersion,omitempty"`
-	SupportsAgyWebSession   bool                      `json:"supportsAgyWebSession"`
-	AgyAuthRequired         bool                      `json:"agyAuthRequired"`
+	Agents                    map[Agent]AgentCapability `json:"agents"`
+	CapabilitiesRefreshing    bool                      `json:"capabilitiesRefreshing"`
+	Model                     string                    `json:"model,omitempty"`
+	ContextWindowTokens       int64                     `json:"contextWindowTokens"`
+	CompactLimitTokens        int64                     `json:"compactLimitTokens"`
+	Source                    ContextWindowSource       `json:"source"`
+	Models                    []CodexModelInfo          `json:"models"`
+	DevinModels               []DevinModelInfo          `json:"devinModels"`
+	AgyModels                 []AgyModelInfo            `json:"agyModels"`
+	AgyDefaultModel           string                    `json:"agyDefaultModel,omitempty"`
+	AgyDefaultReasoningEffort ReasoningEffort           `json:"agyDefaultReasoningEffort,omitempty"`
+	PiModels                  []PiModelInfo             `json:"piModels"`
+	CCRModels                 []CCRModelInfo            `json:"ccrModels"`
+	HasCodex                  bool                      `json:"hasCodex"`
+	HasClaudeCode             bool                      `json:"hasClaudeCode"`
+	CodexVersion              *string                   `json:"codexVersion,omitempty"`
+	HasPi                     bool                      `json:"hasPi"`
+	PiVersion                 *string                   `json:"piVersion,omitempty"`
+	HasDevin                  bool                      `json:"hasDevin"`
+	DevinVersion              *string                   `json:"devinVersion,omitempty"`
+	SupportsDevinWebSession   bool                      `json:"supportsDevinWebSession"`
+	HasAgy                    bool                      `json:"hasAgy"`
+	AgyVersion                *string                   `json:"agyVersion,omitempty"`
+	SupportsAgyWebSession     bool                      `json:"supportsAgyWebSession"`
+	AgyAuthRequired           bool                      `json:"agyAuthRequired"`
+	AgyAuthIssue              string                    `json:"agyAuthIssue,omitempty"`
+	AgyAuthStatePath          string                    `json:"agyAuthStatePath,omitempty"`
 	// SupportsDevinSessionFork reports whether the installed Devin CLI's ACP
 	// agent advertises the private revert extension that backs session forks.
 	SupportsDevinSessionFork bool `json:"supportsDevinSessionFork"`
@@ -481,11 +485,17 @@ func (m *Manager) SupportsPiSessionTree() bool {
 }
 
 func (m *Manager) GetWebSessionRuntimeConfigWithModels() WebSessionRuntimeConfig {
-	return m.getWebSessionRuntimeConfigWithModelsBackground()
+	return m.getWebSessionRuntimeConfigWithModelsMode(false)
 }
 
 func (m *Manager) RefreshWebSessionRuntimeConfigWithModels() WebSessionRuntimeConfig {
 	return m.getWebSessionRuntimeConfigWithModels(true)
+}
+
+// RefreshAgyWebSessionRuntimeConfigWithModels synchronously refreshes Antigravity
+// capabilities and models while reusing cached/background state for other agents.
+func (m *Manager) RefreshAgyWebSessionRuntimeConfigWithModels() WebSessionRuntimeConfig {
+	return m.getWebSessionRuntimeConfigWithModelsMode(true)
 }
 
 func (m *Manager) getWebSessionRuntimeConfigWithModels(force bool) WebSessionRuntimeConfig {
@@ -500,7 +510,7 @@ func (m *Manager) getWebSessionRuntimeConfigWithModels(force bool) WebSessionRun
 	}
 	if config.HasAgy {
 		catalog := m.codexContextWindow.agyModels.get(force, agyModelCachePolicy, cloneAgyModelCatalog, m.loadAgyModelCatalog)
-		config.AgyModels, config.AgyAuthRequired = catalog.models, catalog.authRequired
+		config.applyAgyCatalog(catalog)
 	}
 	if m.ccrRuntimeAvailable() {
 		config.CCRModels = m.getCCRModelCatalog(force)
@@ -508,12 +518,16 @@ func (m *Manager) getWebSessionRuntimeConfigWithModels(force bool) WebSessionRun
 	return config
 }
 
-func (m *Manager) getWebSessionRuntimeConfigWithModelsBackground() WebSessionRuntimeConfig {
+func (m *Manager) getWebSessionRuntimeConfigWithModelsMode(forceAgy bool) WebSessionRuntimeConfig {
 	config := m.loadCodexContextConfig(false)
 	var binaryRefreshing bool
 	config, binaryRefreshing = m.applyBinaryCapabilitiesBackground(config)
 	var agyRefreshing bool
-	config, agyRefreshing = m.applyAgyCapabilities(config, false, true)
+	if forceAgy {
+		config, _ = m.applyAgyCapabilities(config, true, false)
+	} else {
+		config, agyRefreshing = m.applyAgyCapabilities(config, false, true)
+	}
 	var piRefreshing bool
 	config, piRefreshing = m.applyPiRuntimeCapabilitiesBackground(config)
 	modelsRefreshing := false
@@ -537,8 +551,14 @@ func (m *Manager) getWebSessionRuntimeConfigWithModelsBackground() WebSessionRun
 	agyModelsRefreshing := false
 	if config.HasAgy {
 		var catalog agyModelCatalog
-		catalog, agyModelsRefreshing = m.codexContextWindow.agyModels.getBackground(agyModelCachePolicy, cloneAgyModelCatalog, m.loadAgyModelCatalog)
-		config.AgyModels, config.AgyAuthRequired = catalog.models, catalog.authRequired
+		if forceAgy {
+			catalog = m.codexContextWindow.agyModels.get(true, agyModelCachePolicy, cloneAgyModelCatalog, m.loadAgyModelCatalog)
+		} else {
+			catalog, agyModelsRefreshing = m.codexContextWindow.agyModels.getBackground(agyModelCachePolicy, cloneAgyModelCatalog, m.loadAgyModelCatalog)
+		}
+		config.applyAgyCatalog(catalog)
+	} else {
+		config.applyAgyCatalog(agyModelCatalog{models: []AgyModelInfo{}})
 	}
 	config.CapabilitiesRefreshing = binaryRefreshing || piRefreshing || modelsRefreshing || ccrModelsRefreshing || devinModelsRefreshing || agyRefreshing || agyModelsRefreshing
 	config.Agents = runtimeAgentCapabilities(config)
@@ -1035,14 +1055,30 @@ type agyBinaryCapabilities struct {
 }
 
 type agyModelCatalog struct {
-	models       []AgyModelInfo
-	authRequired bool
+	models                 []AgyModelInfo
+	defaultModel           string
+	defaultReasoningEffort ReasoningEffort
+	authRequired           bool
+	authIssue              string
+	authStatePath          string
 }
 
 const agyProbeRetryTTL = 15 * time.Second
 
 var agyModelCachePolicy = runtimeCapabilityCachePolicy{
 	successTTL: devinModelCatalogCacheTTL, failureBackoff: agyProbeRetryTTL, maxBackoff: agyProbeRetryTTL,
+}
+
+func (config *WebSessionRuntimeConfig) applyAgyCatalog(catalog agyModelCatalog) {
+	config.AgyModels = catalog.models
+	config.AgyDefaultModel = catalog.defaultModel
+	config.AgyDefaultReasoningEffort = catalog.defaultReasoningEffort
+	if config.AgyDefaultReasoningEffort == ReasoningEffortDefault {
+		config.AgyDefaultReasoningEffort = ""
+	}
+	config.AgyAuthRequired = catalog.authRequired
+	config.AgyAuthIssue = catalog.authIssue
+	config.AgyAuthStatePath = catalog.authStatePath
 }
 
 func agyModelCatalogTTL(catalog agyModelCatalog) time.Duration {
@@ -1066,8 +1102,7 @@ func (m *Manager) loadAgyModelCatalog() (agyModelCatalog, error) {
 	if m.runtimeCapabilityProbes.agyModels != nil {
 		return m.runtimeCapabilityProbes.agyModels()
 	}
-	models, authRequired, err := m.probeAgyModelCatalog()
-	return agyModelCatalog{models: models, authRequired: authRequired}, err
+	return m.probeAgyModelCatalog()
 }
 
 func (m *Manager) applyAgyCapabilities(config WebSessionRuntimeConfig, force, background bool) (WebSessionRuntimeConfig, bool) {

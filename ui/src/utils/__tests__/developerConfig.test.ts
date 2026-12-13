@@ -129,14 +129,14 @@ describe('developer config defaults', () => {
       sanitizeDeveloperConfig({
         webSessionAgyAuthMode: 'api_key',
         webSessionAgyApiKey: '  local-test-key  ',
-        webSessionAgyDefaultModel: '  gemini-4-neon  ',
+        webSessionAgyDefaultModel: '  gemini-2.5-pro  ',
         webSessionAgyDefaultReasoningEffort: '  HIGH  ' as never,
         webSessionAgyDefaultPermissionLevel: '  YOLO  ' as never,
       })
     ).toMatchObject({
       webSessionAgyAuthMode: 'api_key',
       webSessionAgyApiKey: 'local-test-key',
-      webSessionAgyDefaultModel: 'gemini-4-neon',
+      webSessionAgyDefaultModel: 'gemini-2.5-pro',
       webSessionAgyDefaultReasoningEffort: 'high',
       webSessionAgyDefaultPermissionLevel: 'yolo',
     });

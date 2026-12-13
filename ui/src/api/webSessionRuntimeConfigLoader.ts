@@ -5,6 +5,7 @@ export type RuntimeConfigLoadOptions = {
 type RuntimeConfigFlight<T> = {
   force: boolean;
   promise: Promise<T>;
+  replacement?: { value: T };
 };
 
 export function createRuntimeConfigRequestLoader<T>(
@@ -33,25 +34,41 @@ export function createRuntimeConfigRequestLoader<T>(
       );
     }
 
-    const request = Promise.resolve()
-      .then(() => fetchConfig(force))
-      .then(value => {
-        cached = shouldCache(value)
-          ? {
-              value,
-              expiresAt: now() + Math.max(0, ttlMs),
-            }
-          : null;
-        return value;
-      })
-      .finally(() => {
-        if (flight?.promise === request) {
-          flight = null;
-        }
-      });
-    flight = { force, promise: request };
-    return request;
+    const active: RuntimeConfigFlight<T> = {
+      force,
+      promise: Promise.resolve()
+        .then(() => fetchConfig(force))
+        .then(
+          value => {
+            if (active.replacement) return active.replacement.value;
+            cache(value);
+            return value;
+          },
+          error => {
+            if (active.replacement) return active.replacement.value;
+            throw error;
+          }
+        )
+        .finally(() => {
+          if (flight === active) flight = null;
+        }),
+    };
+    flight = active;
+    return active.promise;
   }
 
-  return { load };
+  function cache(value: T) {
+    cached = shouldCache(value) ? { value, expiresAt: now() + Math.max(0, ttlMs) } : null;
+  }
+
+  function seed(value: T) {
+    // A reset supersedes requests issued with the previous credentials.
+    if (flight) {
+      flight.replacement = { value };
+      flight = null;
+    }
+    cache(value);
+  }
+
+  return { load, seed };
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"code-kanban/model/tables"
 	"go.uber.org/zap"
@@ -165,5 +166,64 @@ func TestContextWindowSettingsPersistIndependently(t *testing.T) {
 	restored, err := manager.GetSession(ctx, first.ID)
 	if err != nil || restored.ContextWindowSetting != 0 {
 		t.Fatal("default reset was not persisted")
+	}
+}
+
+func TestAgyAutoCompactContextWindowSettingAndEnv(t *testing.T) {
+	cleanup := initTestDB(t)
+	defer cleanup()
+	project := seedProject(t)
+	global := int64(300000)
+	manager, err := NewManager(Config{
+		DataDir:                 t.TempDir(),
+		DefaultAgyContextWindow: func() int64 { return global },
+	}, zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	inherited, err := manager.CreateSession(ctx, CreateParams{ProjectID: project.ID, Agent: AgentAgy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inherited.ContextWindowSetting != 300000 {
+		t.Fatalf("inherited AGY setting = %d, want 300000", inherited.ContextWindowSetting)
+	}
+	explicitDefault, err := manager.CreateSession(ctx, CreateParams{ProjectID: project.ID, Agent: AgentAgy, ContextWindowSetting: ptr(int64(0))})
+	if err != nil || explicitDefault.ContextWindowSetting != 0 {
+		t.Fatalf("explicit default AGY setting = (%+v, %v)", explicitDefault, err)
+	}
+	if _, err := manager.UpdateContextWindowSetting(ctx, inherited.ID, 500000); err != nil {
+		t.Fatalf("valid AGY preset rejected: %v", err)
+	}
+	if _, err := manager.UpdateContextWindowSetting(ctx, inherited.ID, 512000); err == nil {
+		t.Fatal("Codex-only preset 512000 should not be accepted for AGY")
+	}
+
+	item, err := manager.ScheduleInput(ctx, inherited.ID, "Locked limit", nil, ScheduledInputModeSend, time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.cancelScheduledInputTimer(item.ID)
+	if snapshot := item.ContextWindowSettingSnapshot; snapshot == nil || *snapshot != 500000 {
+		t.Fatalf("scheduled AGY limit = %v, want 500000", snapshot)
+	}
+
+	t.Setenv(agyAutoCompactOverrideEnvName, "400K")
+	envDefault, _, err := manager.agyProcessEnv(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, count := codexTestEnvironmentValue(envDefault, agyAutoCompactOverrideEnvName); got != "400K" || count != 1 {
+		t.Fatalf("default AGY env should preserve inherited %s, got (%q, %d)", agyAutoCompactOverrideEnvName, got, count)
+	}
+
+	envOverride, _, err := manager.agyProcessEnv(200000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, count := codexTestEnvironmentValue(envOverride, agyAutoCompactOverrideEnvName); got != "200000" || count != 1 {
+		t.Fatalf("overridden AGY env = (%q, %d), want (200000, 1)", got, count)
 	}
 }

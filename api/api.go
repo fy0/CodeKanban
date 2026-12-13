@@ -140,6 +140,7 @@ func Init(ctx context.Context, cfg *utils.AppConfig, assets embed.FS, info *AppI
 			return cfg.Developer.WebSessionCodexClientVersion
 		},
 		DefaultCodexContextWindow: func() int64 { return cfg.Developer.WebSessionCodexContextWindow },
+		DefaultAgyContextWindow:   func() int64 { return cfg.Developer.WebSessionAgyContextWindow },
 		DefaultAgentReasoningEffort: func(agent websession.Agent) websession.ReasoningEffort {
 			switch agent {
 			case websession.AgentClaude:

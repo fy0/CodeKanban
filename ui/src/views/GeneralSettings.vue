@@ -1062,6 +1062,39 @@
                     </n-form-item>
                   </template>
                   <template v-if="sessionSubsection === 'agy'">
+                    <n-alert
+                      v-if="developerForm.webSessionAgyAuthMode === 'account' && agyAuthConflict"
+                      type="warning"
+                      :title="t('webSession.agyAuthConflictTitle')"
+                      style="margin-bottom: 16px"
+                    >
+                      <n-space vertical size="small">
+                        <span>{{ t('webSession.agyAuthConflictDescription') }}</span>
+                        <span
+                          v-if="agyAuthConflict.statePath"
+                          style="font-family: monospace; font-size: 12px; word-break: break-all"
+                        >
+                          {{
+                            t('webSession.agyAuthConflictPathLabel', {
+                              path: agyAuthConflict.statePath,
+                            })
+                          }}
+                        </span>
+                        <span>{{ t('webSession.agyAuthConflictFixTip') }}</span>
+                        <div>
+                          <n-button
+                            size="small"
+                            type="warning"
+                            secondary
+                            :loading="agyAuthStateResetting"
+                            :disabled="agyAuthStateResetting"
+                            @click="handleResetAgyAuthState"
+                          >
+                            {{ t('webSession.agyAuthConflictResetAction') }}
+                          </n-button>
+                        </div>
+                      </n-space>
+                    </n-alert>
                     <n-form-item
                       :label="t('settings.webSessionAgyAuthMode')"
                       data-search-key="webSessionAgyAuthMode"
@@ -1107,6 +1140,20 @@
                           style="max-width: 320px"
                         />
                         <span class="form-tip">{{ t('settings.webSessionAgyDefaultModelTip') }}</span>
+                      </n-space>
+                    </n-form-item>
+                    <n-form-item
+                      :label="t('webSession.agyContextWindowSetting')"
+                      data-search-key="webSessionAgyContextWindow"
+                    >
+                      <n-space vertical size="small">
+                        <n-select
+                          v-model:value="developerForm.webSessionAgyContextWindow"
+                          :options="contextWindowOptions(t('webSession.contextWindowDefault'), 'agy')"
+                          :disabled="developerLoading"
+                          style="max-width: 320px"
+                        />
+                        <span class="form-tip">{{ t('webSession.agyContextWindowGlobalTip') }}</span>
                       </n-space>
                     </n-form-item>
                     <n-form-item
@@ -2224,6 +2271,10 @@
 <script setup lang="ts">
 import { contextWindowOptions } from '@/components/web-session/webSessionContextWindow';
 import {
+  resolveAgyAuthStateConflict,
+  type AgyAuthStateConflict,
+} from '@/components/web-session/agyAuthDiagnostics';
+import {
   computed,
   nextTick,
   onBeforeUnmount,
@@ -2997,6 +3048,8 @@ const codexModelCatalog = ref<WebSessionCodexModelInfo[]>([]);
 const piModelCatalog = ref<WebSessionPiModelInfo[]>([]);
 const devinModelCatalog = ref<WebSessionDevinModelInfo[]>([]);
 const agyModelCatalog = ref<WebSessionAgyModelInfo[]>([]);
+const agyAuthConflict = ref<AgyAuthStateConflict | null>(null);
+const agyAuthStateResetting = ref(false);
 let sessionModelCatalogRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let sessionModelCatalogRetryDelayMs = 500;
 let sessionModelCatalogDisposed = false;
@@ -3302,6 +3355,8 @@ const developerSessionDirty = computed(() => {
       developerOriginal.value.webSessionDevinDefaultPermissionLevel ||
     developerForm.webSessionAgyAuthMode !== developerOriginal.value.webSessionAgyAuthMode ||
     developerForm.webSessionAgyApiKey !== developerOriginal.value.webSessionAgyApiKey ||
+    developerForm.webSessionAgyContextWindow !==
+      developerOriginal.value.webSessionAgyContextWindow ||
     developerForm.webSessionAgyDefaultModel !== developerOriginal.value.webSessionAgyDefaultModel ||
     developerForm.webSessionAgyDefaultReasoningEffort !==
       developerOriginal.value.webSessionAgyDefaultReasoningEffort ||
@@ -3378,6 +3433,7 @@ async function loadSessionModelCatalogs(force = false) {
     piModelCatalog.value = config.piModels ?? [];
     devinModelCatalog.value = config.devinModels ?? [];
     agyModelCatalog.value = config.agyModels ?? [];
+    agyAuthConflict.value = resolveAgyAuthStateConflict(config);
     if (config.capabilitiesRefreshing && sessionModelCatalogRetryTimer === null) {
       sessionModelCatalogRetryTimer = setTimeout(() => {
         sessionModelCatalogRetryTimer = null;
@@ -3387,6 +3443,28 @@ async function loadSessionModelCatalogs(force = false) {
     }
   } catch (error) {
     console.warn('[Settings] Failed to load session model catalogs', error);
+  }
+}
+
+async function handleResetAgyAuthState() {
+  if (agyAuthStateResetting.value) {
+    return;
+  }
+  agyAuthStateResetting.value = true;
+  try {
+    const result = await webSessionApi.resetAgyAuthState();
+    agyModelCatalog.value = result.runtimeConfig.agyModels ?? [];
+    agyAuthConflict.value = resolveAgyAuthStateConflict(result.runtimeConfig);
+    if (!result.runtimeConfig.agyAuthRequired) {
+      message.success(t('webSession.agyAuthConflictResetSuccess'));
+    } else {
+      message.warning(t('webSession.agyAuthConflictResetStillAuthRequired'));
+    }
+  } catch (error) {
+    console.warn('[Settings] Failed to reset Antigravity auth state', error);
+    message.error(t('webSession.agyAuthConflictResetFailed'));
+  } finally {
+    agyAuthStateResetting.value = false;
   }
 }
 

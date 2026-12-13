@@ -20,6 +20,19 @@ export const EFFECTIVE_DEFAULT_WEB_SESSION_CODEX_REASONING_EFFORT: WebSessionRea
 export const EFFECTIVE_DEFAULT_WEB_SESSION_CODEX_PERMISSION_LEVEL = 'elevated' as const;
 export const EFFECTIVE_DEFAULT_WEB_SESSION_CODEX_SYNC_MODE = 'fast' as const;
 
+const contextWindowPresets = {
+  codex: [0, 512000, 768000, 1000000],
+  agy: [0, 200000, 300000, 500000, 750000, 1000000],
+};
+
+export function sessionContextWindowPresets(agent?: string | null): readonly number[] {
+  return agent === 'codex' || agent === 'agy' ? contextWindowPresets[agent] : [];
+}
+
+export function normalizeSessionContextWindow(agent: string, value = 0): number {
+  return sessionContextWindowPresets(agent).includes(value) ? value : 0;
+}
+
 export const WEB_SESSION_REASONING_EFFORTS: WebSessionReasoningEffort[] = [
   'default',
   'none',

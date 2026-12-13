@@ -73,6 +73,19 @@ describe('web-session runtime config request loader', () => {
     expect(fetchConfig).toHaveBeenCalledTimes(2);
   });
 
+  it('supersedes an in-flight load when an auth reset supplies fresh config', async () => {
+    const loader = createRuntimeConfigRequestLoader<string>(60_000);
+    const stale = deferred<string>();
+    const fetchConfig = vi.fn(() => stale.promise);
+    const pending = loader.load(fetchConfig);
+    await Promise.resolve();
+    loader.seed('reset');
+    stale.resolve('stale');
+    await expect(pending).resolves.toBe('reset');
+    await expect(loader.load(fetchConfig)).resolves.toBe('reset');
+    expect(fetchConfig).toHaveBeenCalledTimes(1);
+  });
+
   it('bypasses the client TTL for an explicit forced refresh and shares that request', async () => {
     const loader = createRuntimeConfigRequestLoader<string>(60_000);
     const initial = deferred<string>();

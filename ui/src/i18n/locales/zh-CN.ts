@@ -862,6 +862,11 @@ export default {
     contextWindowUpgradeHint: '若设置未生效，请更新 Codex 并重启会话进程；仍受模型上限限制。',
     contextWindowUnconfirmed: 'CLI 窗口：尚未报告',
     contextWindowGlobalTip: '仅用于新建 Codex 会话；默认跟随 Codex 配置。',
+    agyContextWindowSetting: '自动压缩阈值',
+    agyContextWindowHint:
+      '通过 AGY_CLI_AUTO_COMPACT_OVERRIDE 提前触发 Antigravity 自动压缩，避免上下文膨胀到 1M 上限；模型总窗口仍显示原生上限。',
+    agyContextWindowUpgradeHint: '修改后将在下一轮消息启动 agy 子进程时生效；设为默认时跟随系统环境或 CLI 默认策略。',
+    agyContextWindowGlobalTip: '仅用于新建 Antigravity 会话；通过 AGY_CLI_AUTO_COMPACT_OVERRIDE 控制自动压缩线。',
     composerSettingsExpand: '展开高级设置',
     composerSettingsCollapse: '收起高级设置',
     codexAppServer: 'Codex',
@@ -1214,6 +1219,20 @@ export default {
     composerHintAgyMissing: '请在 CodeKanban 服务端安装 Antigravity（agy）后再开始会话。',
     composerHintAgyAuthRequired:
       '请在 CodeKanban 服务端登录 Antigravity，或在「设置 → 会话 → Antigravity」中配置 Gemini API Key。',
+    composerHintAgyAuthStateConflict:
+      '检测到 agy 的 ACP 认证状态文件仍锁定在 gemini-api-key 模式，请清除该状态文件或运行 agy acp --login 后重试。',
+    agyAuthConflictTitle: '检测到 Antigravity 认证状态冲突',
+    agyAuthConflictDescription:
+      '当前为 Google 账号登录模式，但 agy 的 ACP 认证状态文件仍记录为 gemini-api-key，导致静默登录失败且无法拉取模型列表。',
+    agyAuthConflictPathLabel: '状态文件：{path}',
+    agyAuthConflictFixTip:
+      '清除该状态文件不会退出 Google 登录或删除会话，也可手动删除或执行 agy acp --login。',
+    agyAuthConflictResetAction: '清除冲突状态并刷新',
+    agyAuthConflictResetSuccess: '已清除 Antigravity 认证状态冲突并刷新模型列表',
+    agyAuthConflictResetStillAuthRequired:
+      '已清除冲突状态文件，但服务端仍需登录 Antigravity（请运行 agy 或 agy acp --login）',
+    agyAuthConflictResetFailed: '清除 Antigravity 认证状态失败',
+    agyModelMenuAuthConflictHint: 'ACP 认证状态仍停留在 gemini-api-key，无法拉取模型。',
     composerHintPiChecking: '正在检测 Pi 命令和 RPC 能力…',
     composerHintPiUnavailable: '当前版本尚未开放 Pi 网页会话。',
     piUnavailableAgentLabel: 'Pi（即将支持）',

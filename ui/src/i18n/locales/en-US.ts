@@ -892,6 +892,13 @@ export default {
       'If the setting does not take effect, update Codex and restart the session process; model limits still apply.',
     contextWindowUnconfirmed: 'CLI window: not yet reported',
     contextWindowGlobalTip: 'New Codex sessions only; Default follows Codex configuration.',
+    agyContextWindowSetting: 'Auto-compact limit',
+    agyContextWindowHint:
+      'Sets AGY_CLI_AUTO_COMPACT_OVERRIDE so Antigravity compacts earlier instead of growing toward the 1M ceiling; the reported window stays the native model size.',
+    agyContextWindowUpgradeHint:
+      'Applies on the next turn when the agy process starts; Default follows your environment or CLI default.',
+    agyContextWindowGlobalTip:
+      'New Antigravity sessions only; sets AGY_CLI_AUTO_COMPACT_OVERRIDE for automatic compaction.',
     composerSettingsExpand: 'Expand advanced settings',
     composerSettingsCollapse: 'Collapse advanced settings',
     codexAppServer: 'Codex',
@@ -1270,6 +1277,21 @@ export default {
     composerHintAgyMissing: 'Install Antigravity (agy) on the CodeKanban server to start a session.',
     composerHintAgyAuthRequired:
       'Sign in to Antigravity on the CodeKanban server or set a Gemini API Key in Settings → Sessions → Antigravity.',
+    composerHintAgyAuthStateConflict:
+      'Antigravity ACP auth state is still locked to gemini-api-key; clear that state file or run agy acp --login, then retry.',
+    agyAuthConflictTitle: 'Antigravity Authentication State Conflict',
+    agyAuthConflictDescription:
+      'Google account mode is active, but the agy ACP auth state file is still set to gemini-api-key, blocking silent sign-in and model discovery.',
+    agyAuthConflictPathLabel: 'State file: {path}',
+    agyAuthConflictFixTip:
+      'Clearing this state file keeps your Google sign-in and conversations intact. You can also delete it manually or run agy acp --login.',
+    agyAuthConflictResetAction: 'Clear conflict & refresh',
+    agyAuthConflictResetSuccess: 'Cleared Antigravity auth state conflict and refreshed models',
+    agyAuthConflictResetStillAuthRequired:
+      'Cleared the conflicting state file, but Antigravity still requires sign-in on the server (run agy or agy acp --login)',
+    agyAuthConflictResetFailed: 'Failed to clear Antigravity auth state',
+    agyModelMenuAuthConflictHint:
+      'ACP auth state is still set to gemini-api-key, preventing models from loading.',
     composerHintPiChecking: 'Checking the Pi command and RPC capabilities...',
     composerHintPiUnavailable: 'Pi web sessions are not available in this version yet.',
     piUnavailableAgentLabel: 'Pi (coming soon)',

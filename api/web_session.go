@@ -51,6 +51,11 @@ type piTreeNavigateBody struct {
 	Summarize *bool  `json:"summarize,omitempty"`
 }
 
+type webSessionAgyResetAuthStateItem struct {
+	Reset         bool                               `json:"reset"`
+	RuntimeConfig websession.WebSessionRuntimeConfig `json:"runtimeConfig"`
+}
+
 func registerWebSessionRoutes(app *fiber.App, group *huma.Group, manager *websession.Manager, logger *zap.Logger) {
 	ctrl := &webSessionController{
 		manager: manager,
@@ -590,6 +595,35 @@ func (c *webSessionController) registerHTTP(app *fiber.App, group *huma.Group) {
 	}, func(op *huma.Operation) {
 		op.OperationID = "web-session-runtime-config"
 		op.Summary = "获取网页会话运行时配置"
+		op.Tags = []string{webSessionTag}
+	})
+
+	huma.Post(group, "/web-sessions/agy/reset-auth-state", func(
+		ctx context.Context,
+		_ *struct{},
+	) (*h.ItemResponse[webSessionAgyResetAuthStateItem], error) {
+		reset, err := c.manager.ResetAgyAPIKeyAuthStateConflict()
+		if err != nil {
+			c.logger.Warn("reset antigravity ACP auth state failed", zap.Error(err))
+			return nil, huma.Error500InternalServerError("failed to reset Antigravity ACP auth state", err)
+		}
+		config := c.manager.RefreshAgyWebSessionRuntimeConfigWithModels()
+		c.logger.Info(
+			"antigravity ACP auth state reset completed",
+			zap.Bool("reset", reset),
+			zap.Bool("agyAuthRequired", config.AgyAuthRequired),
+			zap.String("agyAuthIssue", config.AgyAuthIssue),
+			zap.Int("agyModelCount", len(config.AgyModels)),
+		)
+		resp := h.NewItemResponse(webSessionAgyResetAuthStateItem{
+			Reset:         reset,
+			RuntimeConfig: config,
+		})
+		resp.Status = http.StatusOK
+		return resp, nil
+	}, func(op *huma.Operation) {
+		op.OperationID = "web-session-agy-reset-auth-state"
+		op.Summary = "清除冲突的 Antigravity ACP 认证状态缓存并刷新模型"
 		op.Tags = []string{webSessionTag}
 	})
 

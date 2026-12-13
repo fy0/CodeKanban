@@ -119,7 +119,7 @@ func TestSystemSettingsBackupKeepsAgyAPIKeyLocal(t *testing.T) {
 developer:
   webSessionAgyAuthMode: api_key
   webSessionAgyApiKey: `+key+`
-  webSessionAgyDefaultModel: gemini-4-neon
+  webSessionAgyDefaultModel: gemini-2.5-pro
   webSessionAgyDefaultReasoningEffort: high
   webSessionAgyDefaultPermissionLevel: yolo
 `)
@@ -146,7 +146,7 @@ developer:
 	}
 	for _, developer := range []*utils.DeveloperConfig{built.Developer, backup.Payload.Server.Developer} {
 		if developer == nil || developer.WebSessionAgyApiKey != "" || developer.WebSessionAgyAuthMode != "api_key" ||
-			developer.WebSessionAgyDefaultModel != "gemini-4-neon" || developer.WebSessionAgyDefaultReasoningEffort != "high" ||
+			developer.WebSessionAgyDefaultModel != "gemini-2.5-pro" || developer.WebSessionAgyDefaultReasoningEffort != "high" ||
 			developer.WebSessionAgyDefaultPermissionLevel != "yolo" {
 			t.Fatal("backup must preserve AGY settings except the local API key")
 		}

@@ -248,6 +248,9 @@ func registerSystemRoutes(
 		if !utils.ValidCodexContextWindow(input.Body.WebSessionCodexContextWindow) {
 			return nil, huma.Error400BadRequest("invalid Codex context window preset")
 		}
+		if !utils.ValidAgyContextWindow(input.Body.WebSessionAgyContextWindow) {
+			return nil, huma.Error400BadRequest("invalid Antigravity auto-compact limit preset")
+		}
 		normalized := utils.MergeDeveloperConfig(cfg.Developer, input.Body)
 
 		// 原子更新：在锁内完成修改+写盘

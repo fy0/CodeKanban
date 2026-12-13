@@ -34,17 +34,34 @@ type agyACPModel struct {
 	MaxContextTokens int64  `json:"maxContextTokens"`
 }
 
-func agyAvailableModels(raw json.RawMessage) []agyACPModel {
-	var result struct {
-		Models struct {
-			Available []agyACPModel `json:"availableModels"`
-		} `json:"models"`
-	}
-	_ = json.Unmarshal(raw, &result)
-	return result.Models.Available
+type agyACPModelsPayload struct {
+	CurrentModelID string        `json:"currentModelId"`
+	Available      []agyACPModel `json:"availableModels"`
 }
 
-func parseAgySessionModels(raw json.RawMessage) []AgyModelInfo {
+func agyModelsPayload(raw json.RawMessage) agyACPModelsPayload {
+	var result struct {
+		Models agyACPModelsPayload `json:"models"`
+	}
+	_ = json.Unmarshal(raw, &result)
+	return result.Models
+}
+
+func agyAvailableModels(raw json.RawMessage) []agyACPModel {
+	return agyModelsPayload(raw).Available
+}
+
+func splitAgyModelVariant(modelID string) (string, ReasoningEffort) {
+	trimmed := strings.TrimSpace(modelID)
+	for _, candidate := range agyReasoningEfforts {
+		if prefix, ok := strings.CutSuffix(trimmed, "-"+string(candidate)); ok && prefix != "" {
+			return prefix, candidate
+		}
+	}
+	return trimmed, ReasoningEffortDefault
+}
+
+func parseAgySessionCatalog(raw json.RawMessage) ([]AgyModelInfo, string, ReasoningEffort) {
 	models := make([]AgyModelInfo, 0)
 	indices := make(map[string]int)
 	add := func(id, name, description string) int {
@@ -57,7 +74,8 @@ func parseAgySessionModels(raw json.RawMessage) []AgyModelInfo {
 			DefaultReasoningEffort: ReasoningEffortDefault, SupportedReasoningEfforts: []ReasoningEffort{}, SupportsImages: true})
 		return index
 	}
-	modelOption := findACPConfigOption(parseACPConfigOptions(raw), "model")
+	configOptions := parseACPConfigOptions(raw)
+	modelOption := findACPConfigOption(configOptions, "model")
 	if modelOption != nil {
 		for _, option := range modelOption.Options {
 			if option.Value != "" {
@@ -65,18 +83,14 @@ func parseAgySessionModels(raw json.RawMessage) []AgyModelInfo {
 			}
 		}
 	}
-	for _, variant := range agyAvailableModels(raw) {
+	payload := agyModelsPayload(raw)
+	for _, variant := range payload.Available {
 		if variant.ID == "" {
 			continue
 		}
 		base, effort := variant.ID, ReasoningEffortDefault
 		if _, exact := indices[base]; modelOption == nil || !exact {
-			for _, candidate := range agyReasoningEfforts {
-				if prefix, ok := strings.CutSuffix(variant.ID, "-"+string(candidate)); ok {
-					base, effort = prefix, candidate
-					break
-				}
-			}
+			base, effort = splitAgyModelVariant(variant.ID)
 		}
 		index, ok := indices[base]
 		if !ok {
@@ -113,37 +127,91 @@ func parseAgySessionModels(raw json.RawMessage) []AgyModelInfo {
 			entry.DefaultReasoningEffort = ReasoningEffortMedium
 		}
 	}
+
+	defaultModel := ""
+	defaultEffort := ReasoningEffortDefault
+	if modelOption != nil {
+		defaultModel = strings.TrimSpace(modelOption.CurrentValue)
+	}
+	if thoughtOption := findACPConfigOption(configOptions, "thought_level"); thoughtOption != nil {
+		if value := strings.TrimSpace(thoughtOption.CurrentValue); value != "" {
+			defaultEffort = normalizeReasoningEffort(ReasoningEffort(value))
+		}
+	}
+	if currentModelID := strings.TrimSpace(payload.CurrentModelID); currentModelID != "" {
+		base, effort := currentModelID, ReasoningEffortDefault
+		if _, exact := indices[base]; !exact {
+			base, effort = splitAgyModelVariant(currentModelID)
+		}
+		if defaultModel == "" {
+			defaultModel = base
+		}
+		if defaultEffort == ReasoningEffortDefault && effort != ReasoningEffortDefault {
+			defaultEffort = effort
+		}
+	}
+	if defaultModel != "" {
+		if index, ok := indices[defaultModel]; ok {
+			entry := &models[index]
+			if !entry.EffortAdjustable {
+				defaultEffort = ReasoningEffortDefault
+			} else if defaultEffort != ReasoningEffortDefault && slices.Contains(entry.SupportedReasoningEfforts, defaultEffort) {
+				entry.DefaultReasoningEffort = defaultEffort
+			} else if defaultEffort == ReasoningEffortDefault {
+				defaultEffort = entry.DefaultReasoningEffort
+			}
+		}
+	}
+	return models, defaultModel, defaultEffort
+}
+
+func parseAgySessionModels(raw json.RawMessage) []AgyModelInfo {
+	models, _, _ := parseAgySessionCatalog(raw)
 	return models
 }
 
-func (m *Manager) probeAgyModelCatalog() ([]AgyModelInfo, bool, error) {
-	models := []AgyModelInfo{}
+func (m *Manager) agyAuthRequiredCatalog(apiKeyMode bool) agyModelCatalog {
+	catalog := agyModelCatalog{
+		models:       []AgyModelInfo{},
+		authRequired: true,
+	}
+	if !apiKeyMode {
+		if path, conflict := detectAgyAPIKeyAuthStateConflict(m.cfg.AgyPath); conflict {
+			catalog.authIssue = agyAuthIssueAPIKeyStateConflict
+			catalog.authStatePath = path
+		}
+	}
+	return catalog
+}
+
+func (m *Manager) probeAgyModelCatalog() (agyModelCatalog, error) {
+	catalog := agyModelCatalog{models: []AgyModelInfo{}}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cwd := os.TempDir()
-	client, _, err := m.startAgyACP(ctx, cwd)
+	client, apiKeyMode, err := m.startAgyACP(ctx, cwd)
 	if err != nil {
 		if isAgyAuthError(err) {
-			return models, true, nil
+			return m.agyAuthRequiredCatalog(apiKeyMode), nil
 		}
-		return models, false, err
+		return catalog, err
 	}
 	defer client.close()
 	discard := func(message acpMessage) { rejectDetachedAgyRequest(client, message) }
 	result, err := client.requestDrainingEvents(ctx, "session/new", agySessionParams(cwd, ""), discard)
 	if isAgyAuthError(err) {
-		return models, true, nil
+		return m.agyAuthRequiredCatalog(apiKeyMode), nil
 	}
 	if err != nil {
-		return models, false, err
+		return catalog, err
 	}
 	sessionID, err := agyCreatedSessionID(result)
 	if err != nil {
-		return models, false, err
+		return catalog, err
 	}
-	models = parseAgySessionModels(result)
+	catalog.models, catalog.defaultModel, catalog.defaultReasoningEffort = parseAgySessionCatalog(result)
 	client.closeSession(ctx, sessionID)
-	return models, false, nil
+	return catalog, nil
 }
 
 func applyAgySessionModel(ctx context.Context, client *acpClient, session tables.WebSessionTable, nativeSessionID string, sessionResult json.RawMessage) error {

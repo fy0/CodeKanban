@@ -1,5 +1,6 @@
 import type {
   WebSessionAgent,
+  WebSessionAgyAuthResetResult,
   WebSessionAttachment,
   WebSessionReasoningEffort,
   WebSessionRuntimeConfig,
@@ -19,7 +20,7 @@ const WEB_SESSION_RUNTIME_CONFIG_CLIENT_TTL_MS = 60_000;
 const runtimeConfigRequestLoader = createRuntimeConfigRequestLoader<WebSessionRuntimeConfig>(
   WEB_SESSION_RUNTIME_CONFIG_CLIENT_TTL_MS,
   () => Date.now(),
-  config => config.capabilitiesRefreshing !== true
+  config => config.capabilitiesRefreshing !== true && config.agyAuthRequired !== true
 );
 
 type ItemResponse<T> = {
@@ -464,6 +465,22 @@ export const webSessionApi = {
       }
       return config;
     }, options);
+  },
+
+  async resetAgyAuthState(): Promise<WebSessionAgyAuthResetResult> {
+    const result = extractItem<WebSessionAgyAuthResetResult>(
+      await http
+        .Post<ItemResponse<WebSessionAgyAuthResetResult>>(
+          '/web-sessions/agy/reset-auth-state',
+          {}
+        )
+        .send(true)
+    );
+    if (!result?.runtimeConfig) {
+      throw new Error('failed to reset Antigravity auth state');
+    }
+    runtimeConfigRequestLoader.seed(result.runtimeConfig);
+    return result;
   },
 
   async list(projectId: string): Promise<WebSessionSummary[]> {

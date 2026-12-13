@@ -23,23 +23,38 @@ func (m *Manager) handleCodexModelMetadataWarning(session tables.WebSessionTable
 	m.broadcastSessionSummary(context.Background(), session.ID)
 }
 
-func validContextWindowSetting(value int64) bool {
-	return utils.ValidCodexContextWindow(value)
+func validContextWindowSettingForAgent(agent Agent, value int64) bool {
+	switch normalizeAgent(agent) {
+	case AgentCodex:
+		return utils.ValidCodexContextWindow(value)
+	case AgentAgy:
+		return utils.ValidAgyContextWindow(value)
+	default:
+		return value == 0
+	}
+}
+
+func supportsContextWindowSetting(agent Agent) bool {
+	normalized := normalizeAgent(agent)
+	return normalized == AgentCodex || normalized == AgentAgy
 }
 
 func (m *Manager) resolveContextWindowSetting(agent Agent, value *int64) (int64, error) {
+	normalized := normalizeAgent(agent)
 	resolved := int64(0)
-	if agent == AgentCodex && m.cfg.DefaultCodexContextWindow != nil {
+	if normalized == AgentCodex && m.cfg.DefaultCodexContextWindow != nil {
 		resolved = m.cfg.DefaultCodexContextWindow()
+	} else if normalized == AgentAgy && m.cfg.DefaultAgyContextWindow != nil {
+		resolved = m.cfg.DefaultAgyContextWindow()
 	}
 	if value != nil {
 		resolved = *value
 	}
-	if !validContextWindowSetting(resolved) {
-		return 0, fmt.Errorf("invalid context window setting")
+	if !supportsContextWindowSetting(normalized) && resolved != 0 {
+		return 0, fmt.Errorf("context window setting is only supported for Codex and Antigravity")
 	}
-	if agent != AgentCodex && resolved != 0 {
-		return 0, fmt.Errorf("context window setting is only supported for Codex")
+	if !validContextWindowSettingForAgent(normalized, resolved) {
+		return 0, fmt.Errorf("invalid context window setting")
 	}
 	return resolved, nil
 }
@@ -57,10 +72,11 @@ func (m *Manager) UpdateContextWindowSetting(ctx context.Context, sessionID stri
 	if err != nil {
 		return SessionSummary{}, err
 	}
-	if Agent(record.Agent) != AgentCodex {
-		return SessionSummary{}, fmt.Errorf("context window setting is only supported for Codex")
+	agent := normalizeAgent(Agent(record.Agent))
+	if !supportsContextWindowSetting(agent) {
+		return SessionSummary{}, fmt.Errorf("context window setting is only supported for Codex and Antigravity")
 	}
-	if !validContextWindowSetting(value) {
+	if !validContextWindowSettingForAgent(agent, value) {
 		return SessionSummary{}, fmt.Errorf("invalid context window setting")
 	}
 	return m.updateFields(ctx, sessionID, map[string]any{"context_window_setting": value, "updated_at": time.Now()})

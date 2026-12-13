@@ -317,10 +317,7 @@ func backfillScheduledInputContextWindowSnapshots() (int64, error) {
 	result := db.Exec(`
 		UPDATE web_session_scheduled_inputs
 		SET context_window_setting_snapshot = (
-			SELECT CASE
-				WHEN web_sessions.agent = 'codex' THEN web_sessions.context_window_setting
-				ELSE NULL
-			END
+			SELECT web_sessions.context_window_setting
 			FROM web_sessions
 			WHERE web_sessions.id = web_session_scheduled_inputs.web_session_id
 		)
@@ -329,7 +326,7 @@ func backfillScheduledInputContextWindowSnapshots() (int64, error) {
 			SELECT 1
 			FROM web_sessions
 			WHERE web_sessions.id = web_session_scheduled_inputs.web_session_id
-			  AND web_sessions.agent = 'codex'
+			  AND web_sessions.agent IN ('codex', 'agy')
 		  )
 	`)
 	return result.RowsAffected, result.Error

@@ -286,6 +286,7 @@ export interface DeveloperConfig {
   webSessionDevinDefaultPermissionLevel: WebSessionAgentDefaultPermissionLevel;
   webSessionAgyAuthMode: WebSessionAgyAuthMode;
   webSessionAgyApiKey: string;
+  webSessionAgyContextWindow?: number;
   webSessionAgyDefaultModel: string;
   webSessionAgyDefaultReasoningEffort: WebSessionAgentDefaultReasoningEffort;
   webSessionAgyDefaultPermissionLevel: WebSessionAgentDefaultPermissionLevel;
@@ -557,6 +558,8 @@ export interface WebSessionRuntimeConfig {
   models: WebSessionCodexModelInfo[];
   devinModels?: WebSessionDevinModelInfo[];
   agyModels?: WebSessionAgyModelInfo[];
+  agyDefaultModel?: string;
+  agyDefaultReasoningEffort?: WebSessionReasoningEffort;
   piModels?: WebSessionPiModelInfo[];
   ccrModels?: WebSessionCCRModelInfo[];
   hasCodex: boolean;
@@ -568,6 +571,8 @@ export interface WebSessionRuntimeConfig {
   agyVersion?: string | null;
   supportsAgyWebSession?: boolean;
   agyAuthRequired?: boolean;
+  agyAuthIssue?: 'api_key_auth_state_conflict' | string;
+  agyAuthStatePath?: string;
   hasPi?: boolean;
   piVersion?: string | null;
   supportsPiWebSession?: boolean;
@@ -583,6 +588,11 @@ export interface WebSessionRuntimeConfig {
   multiAgentV2MinCodexVersion?: string;
   supportsGoalMode: boolean;
   goalModeMinCodexVersion: string;
+}
+
+export interface WebSessionAgyAuthResetResult {
+  reset: boolean;
+  runtimeConfig: WebSessionRuntimeConfig;
 }
 
 export type CodexSkillSource = 'user' | 'system' | 'bundled';

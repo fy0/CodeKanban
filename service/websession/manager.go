@@ -125,6 +125,7 @@ type Config struct {
 	CodexClientTitle            func() string
 	CodexClientVersion          func() string
 	DefaultCodexContextWindow   func() int64
+	DefaultAgyContextWindow     func() int64
 	DefaultAgentReasoningEffort func(agent Agent) ReasoningEffort
 	DefaultAgentPermissionLevel func(agent Agent) string
 	DefaultCodexSyncMode        func() SyncMode
@@ -4613,10 +4614,11 @@ func (m *Manager) sendMessageInternal(
 		record = refreshed
 	}
 	if options.contextWindowSetting != nil {
-		if normalizeAgent(Agent(record.Agent)) != AgentCodex {
-			return fmt.Errorf("context window setting is only supported for Codex")
+		agent := normalizeAgent(Agent(record.Agent))
+		if !supportsContextWindowSetting(agent) {
+			return fmt.Errorf("context window setting is only supported for Codex and Antigravity")
 		}
-		if !validContextWindowSetting(*options.contextWindowSetting) {
+		if !validContextWindowSettingForAgent(agent, *options.contextWindowSetting) {
 			return fmt.Errorf("invalid context window setting")
 		}
 		record.ContextWindowSetting = *options.contextWindowSetting

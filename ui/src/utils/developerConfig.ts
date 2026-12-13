@@ -7,6 +7,7 @@ import {
   DEFAULT_WEB_SESSION_CODEX_REASONING_EFFORT,
   DEFAULT_WEB_SESSION_CODEX_SYNC_MODE,
   normalizeConfiguredCodexPermissionLevel,
+  normalizeSessionContextWindow,
   normalizeConfiguredCodexReasoningEffort,
 } from '@/constants/webSessionDefaults';
 import type {
@@ -96,11 +97,10 @@ export function sanitizeDeveloperConfig(value?: Partial<DeveloperConfig> | null)
       value?.webSessionCodexClientVersion === undefined
         ? DEFAULT_WEB_SESSION_CODEX_CLIENT_VERSION
         : value.webSessionCodexClientVersion.trim(),
-    webSessionCodexContextWindow: [0, 512000, 768000, 1000000].includes(
-      value?.webSessionCodexContextWindow ?? 0
-    )
-      ? (value?.webSessionCodexContextWindow ?? 0)
-      : 0,
+    webSessionCodexContextWindow: normalizeSessionContextWindow(
+      'codex',
+      value?.webSessionCodexContextWindow
+    ),
     webSessionCodexDefaultModel: sanitizeAgentDefaultModel(value?.webSessionCodexDefaultModel),
     webSessionCodexDefaultReasoningEffort: normalizeConfiguredCodexReasoningEffort(
       value?.webSessionCodexDefaultReasoningEffort ?? DEFAULT_WEB_SESSION_CODEX_REASONING_EFFORT
@@ -135,6 +135,10 @@ export function sanitizeDeveloperConfig(value?: Partial<DeveloperConfig> | null)
     ),
     webSessionAgyAuthMode: value?.webSessionAgyAuthMode === 'api_key' ? 'api_key' : 'account',
     webSessionAgyApiKey: value?.webSessionAgyApiKey?.trim() ?? '',
+    webSessionAgyContextWindow: normalizeSessionContextWindow(
+      'agy',
+      value?.webSessionAgyContextWindow
+    ),
     webSessionAgyDefaultModel: sanitizeAgentDefaultModel(value?.webSessionAgyDefaultModel),
     webSessionAgyDefaultReasoningEffort: normalizeConfiguredCodexReasoningEffort(
       value?.webSessionAgyDefaultReasoningEffort ?? DEFAULT_WEB_SESSION_CODEX_REASONING_EFFORT

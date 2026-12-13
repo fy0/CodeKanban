@@ -69,6 +69,57 @@ describe('webSessionApi.runtimeConfig', () => {
     });
     expect(getSendMock).toHaveBeenCalledWith(true);
   });
+
+  it('posts agy auth state reset and seeds runtimeConfig cache with the recovered config', async () => {
+    getMethodMock.mockClear();
+    getSendMock.mockReset();
+    postMethodMock.mockClear();
+    postSendMock.mockReset();
+    const recoveredConfig = {
+      agents: {},
+      contextWindowTokens: 0,
+      compactLimitTokens: 0,
+      source: 'unavailable',
+      models: [],
+      piModels: [],
+      hasCodex: false,
+      hasClaudeCode: false,
+      hasAgy: true,
+      agyAuthRequired: false,
+      agyModels: [
+        {
+          model: 'gemini-2.5-pro',
+          displayName: 'Gemini 2.5 Pro',
+          defaultReasoningEffort: 'medium',
+          supportedReasoningEfforts: ['medium', 'high'],
+          effortAdjustable: true,
+        },
+      ],
+      supportsWebSession: false,
+      webSessionMinCodexVersion: '',
+      supportsGoalMode: false,
+      goalModeMinCodexVersion: '0.133.0',
+    };
+    postSendMock.mockResolvedValueOnce({
+      item: {
+        reset: true,
+        runtimeConfig: recoveredConfig,
+      },
+    });
+
+    const resetResult = await webSessionApi.resetAgyAuthState();
+
+    expect(postMethodMock).toHaveBeenCalledWith('/web-sessions/agy/reset-auth-state', {});
+    expect(postSendMock).toHaveBeenCalledWith(true);
+    expect(resetResult).toEqual({
+      reset: true,
+      runtimeConfig: recoveredConfig,
+    });
+
+    const cached = await webSessionApi.runtimeConfig();
+    expect(getMethodMock).not.toHaveBeenCalled();
+    expect(cached).toEqual(recoveredConfig);
+  });
 });
 
 describe('webSessionApi.querySessions', () => {

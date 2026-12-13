@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -19,7 +20,13 @@ import (
 	"code-kanban/utils"
 )
 
-const agyAuthErrorCode = "agy_auth_required"
+const (
+	agyAuthErrorCode                = "agy_auth_required"
+	agyAuthIssueAPIKeyStateConflict = "api_key_auth_state_conflict"
+	agyDefaultAppDataDir            = "antigravity-cli"
+	agyAPIKeyAppDataDir             = "antigravity-cli-api-key"
+	agyAutoCompactOverrideEnvName   = "AGY_CLI_AUTO_COMPACT_OVERRIDE"
+)
 
 var errAgyAuthentication = errors.New("Antigravity authentication required")
 
@@ -32,24 +39,141 @@ func isAgyAuthError(err error) bool {
 		strings.Contains(strings.ToLower(err.Error()), "authentication required")
 }
 
-func agyAuthenticationError(apiKeyMode bool) error {
+func agyCommandFlagValue(parts []string, names ...string) (string, bool) {
+	var (
+		value string
+		found bool
+	)
+	for index := 1; index < len(parts); index++ {
+		arg := parts[index]
+		if !strings.HasPrefix(arg, "-") || arg == "-" || arg == "--" {
+			continue
+		}
+		trimmed := strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-")
+		name, eqValue, hasEquals := strings.Cut(trimmed, "=")
+		if !slices.Contains(names, name) {
+			continue
+		}
+		value, found = "", true
+		if hasEquals {
+			value = eqValue
+		} else if index+1 < len(parts) && !strings.HasPrefix(parts[index+1], "-") {
+			value = parts[index+1]
+			index++
+		}
+	}
+	return value, found
+}
+
+func agyACPArgs(command string, apiKeyMode bool) []string {
+	args := []string{"acp", "--stdio"}
+	if apiKeyMode {
+		if _, ok := agyCommandFlagValue(splitCommandParts(command), "app-data-dir", "app_data_dir"); !ok {
+			args = append(args, "--app-data-dir", agyAPIKeyAppDataDir)
+		}
+	}
+	return args
+}
+
+func agyACPAuthStatePath(command string) string {
+	parts := splitCommandParts(command)
+	if len(parts) == 0 {
+		return ""
+	}
+	// A relative Gemini root depends on the CLI working directory. Never
+	// substitute the default account cache for an ambiguous explicit path.
+	geminiDir, supplied := agyCommandFlagValue(parts, "gemini-dir", "gemini_dir")
+	if supplied {
+		if !filepath.IsAbs(geminiDir) {
+			return ""
+		}
+	} else {
+		homeDir, err := os.UserHomeDir()
+		if err != nil || homeDir == "" {
+			return ""
+		}
+		geminiDir = filepath.Join(homeDir, ".gemini")
+	}
+	appDataDir, supplied := agyCommandFlagValue(parts, "app-data-dir", "app_data_dir")
+	if !supplied {
+		appDataDir = agyDefaultAppDataDir
+	} else if !filepath.IsLocal(appDataDir) || filepath.Clean(appDataDir) == "." {
+		return ""
+	}
+	return filepath.Join(geminiDir, appDataDir, "cache", "acp-auth-state.json")
+}
+
+func readAgyACPAuthStateMethod(path string) string {
+	if strings.TrimSpace(path) == "" {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 {
+		return ""
+	}
+	var state struct {
+		MethodID string `json:"methodId"`
+	}
+	if err := json.Unmarshal(data, &state); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(state.MethodID)
+}
+
+func detectAgyAPIKeyAuthStateConflict(command string) (string, bool) {
+	path := agyACPAuthStatePath(command)
+	if !strings.EqualFold(readAgyACPAuthStateMethod(path), "gemini-api-key") {
+		return "", false
+	}
+	return path, true
+}
+
+func (m *Manager) ResetAgyAPIKeyAuthStateConflict() (bool, error) {
+	if m == nil {
+		return false, nil
+	}
+	if apiKeyMode, _ := m.agyAuthSettings(); apiKeyMode {
+		return false, nil
+	}
+	path, conflict := detectAgyAPIKeyAuthStateConflict(m.cfg.AgyPath)
+	if !conflict {
+		return false, nil
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	m.codexContextWindow.agyModels.invalidate()
+	return true, nil
+}
+
+func (m *Manager) agyAuthenticationError(apiKeyMode bool) error {
 	if apiKeyMode {
 		return fmt.Errorf("%w: set a valid Gemini API Key in settings or GEMINI_API_KEY", errAgyAuthentication)
+	}
+	if conflictPath, conflict := detectAgyAPIKeyAuthStateConflict(m.cfg.AgyPath); conflict {
+		return fmt.Errorf(
+			"%w: ACP auth state file %s is set to gemini-api-key; delete that file or run agy acp --login to use Google account mode",
+			errAgyAuthentication,
+			conflictPath,
+		)
 	}
 	return fmt.Errorf("%w: run agy or agy acp --login, or switch to Gemini API Key mode in settings", errAgyAuthentication)
 }
 
-func (m *Manager) agyProcessEnv() (env []string, apiKeyMode bool, err error) {
-	var key string
-	if m.cfg.AgyAuthConfig != nil {
-		mode, configuredKey := m.cfg.AgyAuthConfig()
-		apiKeyMode = strings.EqualFold(strings.TrimSpace(mode), "api_key")
-		key = strings.TrimSpace(configuredKey)
+func (m *Manager) agyAuthSettings() (apiKeyMode bool, key string) {
+	if m.cfg.AgyAuthConfig == nil {
+		return false, ""
 	}
+	mode, configuredKey := m.cfg.AgyAuthConfig()
+	return strings.EqualFold(strings.TrimSpace(mode), "api_key"), strings.TrimSpace(configuredKey)
+}
+
+func (m *Manager) agyProcessEnv(contextWindowSetting int64) (env []string, apiKeyMode bool, err error) {
+	apiKeyMode, key := m.agyAuthSettings()
 	if apiKeyMode {
 		key = firstNonEmpty(key, strings.TrimSpace(os.Getenv("GEMINI_API_KEY")))
 		if key == "" {
-			return nil, true, agyAuthenticationError(true)
+			return nil, true, m.agyAuthenticationError(true)
 		}
 	}
 	env = os.Environ()
@@ -63,15 +187,22 @@ func (m *Manager) agyProcessEnv() (env []string, apiKeyMode bool, err error) {
 	if apiKeyMode {
 		filtered = append(filtered, "GEMINI_API_KEY="+key)
 	}
+	if contextWindowSetting > 0 {
+		filtered = withEnvironmentValue(filtered, agyAutoCompactOverrideEnvName, strconv.FormatInt(contextWindowSetting, 10))
+	}
 	return filtered, apiKeyMode, nil
 }
 
 func (m *Manager) startAgyACP(ctx context.Context, cwd string) (*acpClient, bool, error) {
-	env, apiKeyMode, err := m.agyProcessEnv()
+	return m.startAgyACPWithContextWindow(ctx, cwd, 0)
+}
+
+func (m *Manager) startAgyACPWithContextWindow(ctx context.Context, cwd string, contextWindowSetting int64) (*acpClient, bool, error) {
+	env, apiKeyMode, err := m.agyProcessEnv(contextWindowSetting)
 	if err != nil {
 		return nil, apiKeyMode, err
 	}
-	client, err := startACPClient(ctx, m.cfg.AgyPath, []string{"acp", "--stdio"}, cwd, env)
+	client, err := startACPClient(ctx, m.cfg.AgyPath, agyACPArgs(m.cfg.AgyPath, apiKeyMode), cwd, env)
 	if err != nil {
 		return nil, apiKeyMode, fmt.Errorf("start Antigravity ACP: %w", err)
 	}
@@ -92,7 +223,7 @@ func (m *Manager) startAgyACP(ctx context.Context, cwd string) (*acpClient, bool
 	if err != nil {
 		client.close()
 		if isAgyAuthError(err) {
-			return nil, apiKeyMode, agyAuthenticationError(apiKeyMode)
+			return nil, apiKeyMode, m.agyAuthenticationError(apiKeyMode)
 		}
 		return nil, apiKeyMode, fmt.Errorf("initialize Antigravity ACP: %w", err)
 	}
@@ -137,7 +268,7 @@ func (m *Manager) runAgyACPSession(ctx context.Context, run *activeRun, session 
 		m.handleRunFailure(session.ID, session, run, err)
 		return
 	}
-	client, apiKeyMode, err := m.startAgyACP(ctx, session.Cwd)
+	client, apiKeyMode, err := m.startAgyACPWithContextWindow(ctx, session.Cwd, session.ContextWindowSetting)
 	if err != nil {
 		m.handleRunFailure(session.ID, session, run, err)
 		return
@@ -157,16 +288,30 @@ func (m *Manager) runAgyACPSession(ctx context.Context, run *activeRun, session 
 		}
 		if err == nil {
 			session.NativeSessionID = &nativeID
-			err = m.updateRuntimeState(ctx, session.ID, map[string]any{"native_session_id": nativeID, "updated_at": time.Now()})
+			applied := session.ContextWindowSetting
+			session.AppliedContextWindowSetting = &applied
+			err = m.updateRuntimeState(ctx, session.ID, map[string]any{
+				"native_session_id":              nativeID,
+				"applied_context_window_setting": applied,
+				"updated_at":                     time.Now(),
+			})
 		}
 	} else {
 		sessionResult, err = client.requestDrainingEvents(ctx, "session/resume", params, discard)
 		if err != nil && !isAgyAuthError(err) && ctx.Err() == nil {
 			sessionResult, err = client.requestDrainingEvents(ctx, "session/load", params, discard)
 		}
+		if err == nil {
+			applied := session.ContextWindowSetting
+			session.AppliedContextWindowSetting = &applied
+			_ = m.updateRuntimeState(ctx, session.ID, map[string]any{
+				"applied_context_window_setting": applied,
+				"updated_at":                     time.Now(),
+			})
+		}
 	}
 	if err != nil {
-		m.handleRunFailure(session.ID, session, run, agyRuntimeError("attach session", apiKeyMode, err))
+		m.handleRunFailure(session.ID, session, run, m.agyRuntimeError("attach session", apiKeyMode, err))
 		return
 	}
 	proj := agyRunProjection{manager: m, session: session, run: run, tools: make(map[string]map[string]any)}
@@ -250,15 +395,15 @@ func (m *Manager) runAgyACPSession(ctx context.Context, run *activeRun, session 
 		return
 	}
 	if err = errors.Join(err, end.err); err != nil {
-		m.handleRunFailure(session.ID, session, run, agyRuntimeError("run session", apiKeyMode, err))
+		m.handleRunFailure(session.ID, session, run, m.agyRuntimeError("run session", apiKeyMode, err))
 		return
 	}
 	m.finishAgyRun(session, run)
 }
 
-func agyRuntimeError(operation string, apiKeyMode bool, err error) error {
+func (m *Manager) agyRuntimeError(operation string, apiKeyMode bool, err error) error {
 	if isAgyAuthError(err) {
-		return agyAuthenticationError(apiKeyMode)
+		return m.agyAuthenticationError(apiKeyMode)
 	}
 	return fmt.Errorf("Antigravity ACP %s: %w", operation, err)
 }

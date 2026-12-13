@@ -88,6 +88,7 @@ type DeveloperConfig struct {
 	WebSessionDevinDefaultPermissionLevel  string                             `json:"webSessionDevinDefaultPermissionLevel" yaml:"webSessionDevinDefaultPermissionLevel"`
 	WebSessionAgyAuthMode                  string                             `json:"webSessionAgyAuthMode" yaml:"webSessionAgyAuthMode"`
 	WebSessionAgyApiKey                    string                             `json:"webSessionAgyApiKey" yaml:"webSessionAgyApiKey"`
+	WebSessionAgyContextWindow             int64                              `json:"webSessionAgyContextWindow" yaml:"webSessionAgyContextWindow"`
 	WebSessionAgyDefaultModel              string                             `json:"webSessionAgyDefaultModel" yaml:"webSessionAgyDefaultModel"`
 	WebSessionAgyDefaultReasoningEffort    string                             `json:"webSessionAgyDefaultReasoningEffort" yaml:"webSessionAgyDefaultReasoningEffort"`
 	WebSessionAgyDefaultPermissionLevel    string                             `json:"webSessionAgyDefaultPermissionLevel" yaml:"webSessionAgyDefaultPermissionLevel"`
@@ -664,6 +665,9 @@ func NormalizeDeveloperConfig(config DeveloperConfig) DeveloperConfig {
 		config.WebSessionAgyAuthMode = "account"
 	}
 	config.WebSessionAgyApiKey = strings.TrimSpace(config.WebSessionAgyApiKey)
+	if !ValidAgyContextWindow(config.WebSessionAgyContextWindow) {
+		config.WebSessionAgyContextWindow = 0
+	}
 	config.WebSessionAgyDefaultModel = normalizeWebSessionAgentDefaultModel(config.WebSessionAgyDefaultModel)
 	config.WebSessionAgyDefaultReasoningEffort = normalizeWebSessionCodexReasoningEffort(config.WebSessionAgyDefaultReasoningEffort)
 	config.WebSessionAgyDefaultPermissionLevel = normalizeWebSessionCodexPermissionLevel(config.WebSessionAgyDefaultPermissionLevel)
@@ -685,6 +689,10 @@ func NormalizeDeveloperConfig(config DeveloperConfig) DeveloperConfig {
 
 func ValidCodexContextWindow(value int64) bool {
 	return value == 0 || value == 512000 || value == 768000 || value == 1000000
+}
+
+func ValidAgyContextWindow(value int64) bool {
+	return value == 0 || value == 200000 || value == 300000 || value == 500000 || value == 750000 || value == 1000000
 }
 
 func NormalizeWebSessionAutoRetryDefaultsConfig(config WebSessionAutoRetryDefaultsConfig) WebSessionAutoRetryDefaultsConfig {

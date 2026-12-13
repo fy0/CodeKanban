@@ -61,7 +61,7 @@
                   {{ formatContextTokenCount(contextUsageIndicator.contextWindowTokens, 'window') }}
                 </button>
                 <n-popover
-                  v-if="currentSession?.agent === 'codex'"
+                  v-if="currentSession && supportsSessionContextWindowSetting(currentSession.agent)"
                   trigger="click"
                   placement="bottom-end"
                   :to="isMobile ? undefined : false"
@@ -71,13 +71,26 @@
                     <button
                       type="button"
                       class="context-window-edit"
-                      :aria-label="t('webSession.contextWindowSetting')"
-                      :title="t('webSession.contextWindowSetting')"
+                      :aria-label="
+                        t(
+                          currentSession.agent === 'agy'
+                            ? 'webSession.agyContextWindowSetting'
+                            : 'webSession.contextWindowSetting'
+                        )
+                      "
+                      :title="
+                        t(
+                          currentSession.agent === 'agy'
+                            ? 'webSession.agyContextWindowSetting'
+                            : 'webSession.contextWindowSetting'
+                        )
+                      "
                     >
                       <n-icon size="13"><SettingsOutline /></n-icon>
                     </button>
                   </template>
                   <WebSessionContextWindowSelect
+                    :agent="currentSession.agent"
                     :value="currentSession.contextWindowSetting ?? 0"
                     :disabled="contextWindowSaving"
                     details
@@ -2517,7 +2530,8 @@
                           {{ t('webSession.composerSettings') }}
                         </div>
                         <WebSessionContextWindowSelect
-                          v-if="currentSession?.agent === 'codex'"
+                          v-if="currentSession && supportsSessionContextWindowSetting(currentSession.agent)"
+                          :agent="currentSession.agent"
                           :value="currentSession.contextWindowSetting ?? 0"
                           :disabled="contextWindowSaving"
                           :pending="contextWindowHasPendingSetting"
@@ -3563,8 +3577,12 @@
 </template>
 
 <script setup lang="ts">
+import { normalizeSessionContextWindow } from '@/constants/webSessionDefaults';
 import WebSessionContextWindowSelect from './WebSessionContextWindowSelect.vue';
-import { contextWindowPending } from './webSessionContextWindow';
+import {
+  contextWindowPending,
+  supportsSessionContextWindowSetting,
+} from './webSessionContextWindow';
 import {
   type Component,
   type ComputedRef,
@@ -3597,9 +3615,15 @@ import {
   NPopover,
   useDialog,
   useMessage,
+  useNotification,
   type DialogReactive,
   type DropdownOption,
+  type NotificationReactive,
 } from 'naive-ui';
+import {
+  createAgyAuthConflictPromptTracker,
+  resolveAgyAuthStateConflict,
+} from './agyAuthDiagnostics';
 import {
   AddOutline,
   AlertCircleOutline,
@@ -4127,6 +4151,7 @@ const route = useRoute();
 const router = useRouter();
 const dialog = useDialog();
 const message = useMessage();
+const notification = useNotification();
 const { locale, t } = useLocale();
 const { copyText } = useAppClipboard();
 const { isMobile } = useResponsive();
@@ -4793,6 +4818,12 @@ const runtimeHasClaudeCode = computed(() => runtimeClaudeCapability.value.suppor
 const runtimeHasDevin = computed(() => runtimeDevinCapability.value.supportsWebSession);
 const runtimeHasAgy = computed(() => runtimeAgyCapability.value.installed);
 const runtimeAgyAuthRequired = computed(() => codexRuntimeConfig.value?.agyAuthRequired === true);
+const runtimeAgyAuthConflict = computed(() =>
+  resolveAgyAuthStateConflict(codexRuntimeConfig.value)
+);
+const agyAuthStateResetting = ref(false);
+const agyAuthConflictPromptTracker = createAgyAuthConflictPromptTracker();
+let activeAgyAuthConflictNotification: NotificationReactive | null = null;
 const runtimeCodexVersion = computed(() => codexRuntimeConfig.value?.codexVersion?.trim() || '');
 const runtimeMultiAgentV2MinVersion = computed(
   () =>
@@ -4956,8 +4987,8 @@ const composerSettingsHasActiveItems = computed(
   () =>
     currentSessionAutoRetryEnabled.value ||
     currentSessionActiveCallTimeoutEnabled.value ||
-    (currentSession.value?.agent === 'codex' &&
-      (currentSession.value.contextWindowSetting ?? 0) > 0)
+    (supportsSessionContextWindowSetting(currentSession.value?.agent) &&
+      (currentSession.value?.contextWindowSetting ?? 0) > 0)
 );
 const autoRetryRateLimitNotice = computed(() =>
   shouldShowAutoRetryRateLimitNotice(
@@ -5081,7 +5112,8 @@ const contextWindowHasPendingSetting = computed(() =>
 
 async function updateContextWindowSetting(value: number) {
   const session = currentSession.value;
-  if (!session || session.agent !== 'codex' || contextWindowSaving.value) return;
+  if (!session || !supportsSessionContextWindowSetting(session.agent) || contextWindowSaving.value)
+    return;
   if (isDraftSession(session)) {
     updateActiveDraftSession(current => ({
       ...current,
@@ -7724,6 +7756,9 @@ const composerHint = computed(() => {
     if (!runtimeHasAgy.value) {
       return t('webSession.composerHintAgyMissing');
     }
+    if (runtimeAgyAuthConflict.value) {
+      return t('webSession.composerHintAgyAuthStateConflict');
+    }
     if (runtimeAgyAuthRequired.value) {
       return t('webSession.composerHintAgyAuthRequired');
     }
@@ -7931,10 +7966,14 @@ const contextUsageIndicator = computed<ContextUsageIndicator | null>(() => {
     runtimeConfig.compactLimitTokens > 0
       ? runtimeConfig.compactLimitTokens
       : null;
+  const agyLimit = session.appliedContextWindowSetting ?? session.contextWindowSetting ?? 0;
+  const agyCompactOverride = session.agent === 'agy' && agyLimit > 0 ? agyLimit : null;
   const compactLimitTokens =
-    sessionSource === 'session_usage'
-      ? contextWindowTokens
-      : (runtimeCompactLimitTokens ?? contextWindowTokens);
+    agyCompactOverride != null && contextWindowTokens
+      ? Math.min(contextWindowTokens, agyCompactOverride)
+      : sessionSource === 'session_usage'
+        ? contextWindowTokens
+        : (runtimeCompactLimitTokens ?? contextWindowTokens);
   if (
     !supportsContextUsageIndicator(session.agent) ||
     !contextWindowTokens ||
@@ -9748,7 +9787,7 @@ function normalizeDraftSession(
         ? session.permissionLevel
         : defaultPermissionLevelForAgent(agent),
     activeCallTimeoutEnabled: resolveInheritedActiveCallTimeoutEnabled(session, agent),
-    contextWindowSetting: agent === 'codex' ? (session.contextWindowSetting ?? 0) : 0,
+    contextWindowSetting: normalizeSessionContextWindow(agent, session.contextWindowSetting),
     autoRetryEnabled: session.autoRetryEnabled === true,
     autoRetryPolicyMode: session.autoRetryPolicyMode === 'custom' ? 'custom' : 'default',
     autoRetryScope:
@@ -10224,8 +10263,7 @@ function createDraftSession(forceAgent?: WebSessionAgent, options?: { title?: st
     workflowMode: source?.workflowMode || draftWorkflowMode.value,
     permissionLevel: defaultPermissionLevelForAgent(nextAgent),
     activeCallTimeoutEnabled: resolveInheritedActiveCallTimeoutEnabled(source, nextAgent),
-    contextWindowSetting:
-      nextAgent === 'codex' ? (developerConfigStore.config.webSessionCodexContextWindow ?? 0) : 0,
+    contextWindowSetting: defaultContextWindowForAgent(nextAgent),
     autoRetryEnabled: source?.autoRetryEnabled === true,
     autoRetryPolicyMode:
       source?.autoRetryEnabled === true && source.autoRetryPolicyMode === 'custom'
@@ -11738,6 +11776,13 @@ function effectiveComposerClaudeRuntime(): WebSessionClaudeRuntimeOption {
   return draftClaudeRuntime.value;
 }
 
+function defaultContextWindowForAgent(agent: WebSessionAgent) {
+  const config = developerConfigStore.config;
+  if (agent === 'agy') return config.webSessionAgyContextWindow ?? 0;
+  if (agent === 'codex') return config.webSessionCodexContextWindow ?? 0;
+  return 0;
+}
+
 function defaultModelForAgent(agent: WebSessionAgent) {
   return resolveDefaultModelForAgent(agent, configuredDefaultModelFor(agent));
 }
@@ -12397,6 +12442,7 @@ const selectedAgent = computed({
         reasoningEffort: nextReasoningEffort,
         codexFastMode: false,
         permissionLevel: nextPermissionLevel,
+        contextWindowSetting: defaultContextWindowForAgent(next),
         updatedAt: new Date().toISOString(),
       }));
       return;
@@ -14080,7 +14126,11 @@ async function handleCreateSession(
             ? 'elevated'
             : source?.permissionLevel) || draftPermissionLevel.value,
         activeCallTimeoutEnabled: resolveInheritedActiveCallTimeoutEnabled(source, agent),
-        contextWindowSetting: agent === 'codex' ? source?.contextWindowSetting : undefined,
+        contextWindowSetting: supportsSessionContextWindowSetting(agent)
+          ? source?.agent === agent
+            ? source.contextWindowSetting
+            : defaultContextWindowForAgent(agent)
+          : undefined,
         autoRetryEnabled: source?.autoRetryEnabled === true,
         autoRetryPolicyMode: source?.autoRetryPolicyMode === 'custom' ? 'custom' : 'default',
         autoRetryScope:
@@ -17689,6 +17739,7 @@ async function loadCodexRuntimeConfig(force = false) {
       return;
     }
     codexRuntimeConfig.value = config;
+    notifyAgyAuthStateConflictIfNeeded(force);
     if (!force && config.capabilitiesRefreshing) {
       scheduleRuntimeConfigRetry();
     } else {
@@ -17712,6 +17763,106 @@ async function loadCodexRuntimeConfig(force = false) {
     }
   }
 }
+
+function dismissAgyAuthConflictNotification() {
+  activeAgyAuthConflictNotification?.destroy();
+  activeAgyAuthConflictNotification = null;
+}
+
+async function handleResetAgyAuthState() {
+  if (agyAuthStateResetting.value) {
+    return;
+  }
+  agyAuthStateResetting.value = true;
+  try {
+    const result = await webSessionApi.resetAgyAuthState();
+    codexRuntimeConfig.value = result.runtimeConfig;
+    dismissAgyAuthConflictNotification();
+    agyAuthConflictPromptTracker.reset();
+    if (!result.runtimeConfig.agyAuthRequired) {
+      message.success(t('webSession.agyAuthConflictResetSuccess'));
+    } else {
+      message.warning(t('webSession.agyAuthConflictResetStillAuthRequired'));
+    }
+  } catch (error) {
+    console.warn('[Web Session] Failed to reset Antigravity auth state', error);
+    message.error(t('webSession.agyAuthConflictResetFailed'));
+  } finally {
+    agyAuthStateResetting.value = false;
+  }
+}
+
+function notifyAgyAuthStateConflictIfNeeded(force = false) {
+  if (!force && props.isActive === false) {
+    dismissAgyAuthConflictNotification();
+    return;
+  }
+  if (selectedAgent.value !== 'agy') {
+    dismissAgyAuthConflictNotification();
+  }
+  const conflict = agyAuthConflictPromptTracker.shouldPrompt(
+    selectedAgent.value,
+    codexRuntimeConfig.value,
+    force
+  );
+  if (!resolveAgyAuthStateConflict(codexRuntimeConfig.value)) {
+    dismissAgyAuthConflictNotification();
+  }
+  if (!conflict) {
+    return;
+  }
+  dismissAgyAuthConflictNotification();
+  const instance = notification.warning({
+    title: t('webSession.agyAuthConflictTitle'),
+    duration: 0,
+    closable: true,
+    content: () =>
+      h('div', { style: 'display:flex;flex-direction:column;gap:6px;font-size:12px;line-height:1.5;' }, [
+        h('div', t('webSession.agyAuthConflictDescription')),
+        conflict.statePath
+          ? h(
+              'div',
+              {
+                style:
+                  'font-family:var(--n-font-family-mono, monospace);font-size:11px;word-break:break-all;opacity:0.9;',
+              },
+              t('webSession.agyAuthConflictPathLabel', { path: conflict.statePath })
+            )
+          : null,
+        h('div', { style: 'opacity:0.85;' }, t('webSession.agyAuthConflictFixTip')),
+      ]),
+    action: () =>
+      h(
+        NButton,
+        {
+          size: 'small',
+          type: 'warning',
+          secondary: true,
+          loading: agyAuthStateResetting.value,
+          disabled: agyAuthStateResetting.value,
+          onClick: () => {
+            void handleResetAgyAuthState();
+          },
+        },
+        { default: () => t('webSession.agyAuthConflictResetAction') }
+      ),
+    onClose: () => {
+      if (activeAgyAuthConflictNotification === instance) {
+        activeAgyAuthConflictNotification = null;
+      }
+    },
+    onAfterLeave: () => {
+      if (activeAgyAuthConflictNotification === instance) {
+        activeAgyAuthConflictNotification = null;
+      }
+    },
+  });
+  activeAgyAuthConflictNotification = instance;
+}
+
+watch([selectedAgent, () => props.isActive], () => {
+  notifyAgyAuthStateConflictIfNeeded(false);
+});
 
 function scheduleRuntimeConfigRetry() {
   clearRuntimeConfigRetry();
@@ -18472,6 +18623,7 @@ onBeforeUnmount(() => {
   lastEventFocusSessionId = '';
   panelOwnsEventFocus = false;
   clearRuntimeConfigRetry();
+  dismissAgyAuthConflictNotification();
   clearComposerSelectorHoverCloseTimer('model');
   clearComposerSelectorHoverCloseTimer('reasoning');
   resetModelSearchInteraction();

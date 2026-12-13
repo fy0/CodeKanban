@@ -5,20 +5,20 @@
       :title="pending ? t('webSession.contextWindowPending') : undefined"
     >
       <span class="context-window-setting__label">
-        {{ t('webSession.contextWindowSetting') }}
+        {{ settingLabel }}
         <n-tooltip trigger="hover">
           <template #trigger>
             <button
               type="button"
               class="context-window-setting__help"
-              :aria-label="t('webSession.contextWindowUpgradeHint')"
+              :aria-label="upgradeHint"
             >
               ?
             </button>
           </template>
           <div class="context-window-setting__help-text">
-            {{ t('webSession.contextWindowReportedHint') }}
-            {{ t('webSession.contextWindowUpgradeHint') }}
+            {{ reportedHint }}
+            {{ upgradeHint }}
           </div>
         </n-tooltip>
       </span>
@@ -29,7 +29,7 @@
         size="tiny"
         :consistent-menu-width="false"
         :to="details ? false : undefined"
-        :aria-label="t('webSession.contextWindowSetting')"
+        :aria-label="settingLabel"
         @update:value="emit('update:value', $event)"
       />
     </div>
@@ -39,8 +39,8 @@
         {{ t('webSession.contextWindowRequested') }}: {{ requestedLabel }}
       </div>
       <div>{{ actualLabel }}</div>
-      <div>{{ t('webSession.contextWindowReportedHint') }}</div>
-      <div>{{ t('webSession.contextWindowUpgradeHint') }}</div>
+      <div>{{ reportedHint }}</div>
+      <div>{{ upgradeHint }}</div>
       <div v-if="pending">{{ t('webSession.contextWindowPending') }}</div>
       <div v-if="metadataFallback" class="context-window-setting__warning">
         {{ t('webSession.contextWindowMetadataFallback') }}
@@ -53,9 +53,11 @@
 import { computed } from 'vue';
 import { NSelect, NTooltip } from 'naive-ui';
 import { useI18n } from 'vue-i18n';
+import type { WebSessionAgent } from '@/types/models';
 import { contextWindowOptions } from './webSessionContextWindow';
 
 const props = defineProps<{
+  agent?: WebSessionAgent;
   value: number;
   disabled?: boolean;
   details?: boolean;
@@ -67,7 +69,24 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ 'update:value': [value: number] }>();
 const { t } = useI18n();
-const options = computed(() => contextWindowOptions(t('webSession.contextWindowDefault')));
+const effectiveAgent = computed<WebSessionAgent>(() => props.agent ?? 'codex');
+const isAgy = computed(() => effectiveAgent.value === 'agy');
+const settingLabel = computed(() =>
+  t(isAgy.value ? 'webSession.agyContextWindowSetting' : 'webSession.contextWindowSetting')
+);
+const reportedHint = computed(() =>
+  t(isAgy.value ? 'webSession.agyContextWindowHint' : 'webSession.contextWindowReportedHint')
+);
+const upgradeHint = computed(() =>
+  t(
+    isAgy.value
+      ? 'webSession.agyContextWindowUpgradeHint'
+      : 'webSession.contextWindowUpgradeHint'
+  )
+);
+const options = computed(() =>
+  contextWindowOptions(t('webSession.contextWindowDefault'), effectiveAgent.value)
+);
 const selectedLabel = computed(
   () => options.value.find(option => option.value === props.value)?.label
 );
