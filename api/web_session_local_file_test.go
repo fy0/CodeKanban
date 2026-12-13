@@ -160,9 +160,13 @@ func TestWebSessionLocalFileRoutesDownloadAndOpenLocation(t *testing.T) {
 		t.Fatalf("create web session: %v", err)
 	}
 
-	var openedDirectory string
+	var openedDirectory, openedURL string
 	controller := &webSessionController{
 		manager: new(websession.Manager),
+		openBrowser: func(target string) error {
+			openedURL = target
+			return nil
+		},
 		openExplorer: func(path string) error {
 			openedDirectory = path
 			return nil
@@ -221,6 +225,38 @@ func TestWebSessionLocalFileRoutesDownloadAndOpenLocation(t *testing.T) {
 	}
 	if !pathsReferToSameLocation(openedDirectory, wantDirectory) {
 		t.Fatalf("opened directory = %q, want %q", openedDirectory, wantDirectory)
+	}
+
+	browserURL := strings.TrimSuffix(openURL, "open-location") + "open-browser"
+	htmlName := "page #100% 示例.HTM"
+	if err := os.WriteFile(filepath.Join(cwd, htmlName), []byte("<h1>Page</h1>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		path   string
+		status int
+	}{
+		{filePath, http.StatusBadRequest},
+		{"missing.html", http.StatusNotFound},
+		{htmlName, http.StatusOK},
+	} {
+		openedURL = ""
+		response := requestWebSessionLocalFile(t, app, http.MethodPost, browserURL, `{"path":`+strconv.Quote(test.path)+`}`)
+		response.Body.Close()
+		if response.StatusCode != test.status {
+			t.Fatalf("open-browser %q got %d, want %d", test.path, response.StatusCode, test.status)
+		}
+		if test.status != http.StatusOK {
+			if openedURL != "" {
+				t.Fatalf("unexpected browser launch: %q", openedURL)
+			}
+			continue
+		}
+		parsed, err := url.Parse(openedURL)
+		wantPath := "/" + strings.TrimPrefix(filepath.ToSlash(filepath.Join(wantDirectory, htmlName)), "/")
+		if err != nil || parsed.Scheme != "file" || parsed.Host != "" || parsed.Path != wantPath || parsed.Fragment != "" {
+			t.Fatalf("unexpected browser URL %q for %q: %v", openedURL, wantPath, err)
+		}
 	}
 
 	mismatchURL := strings.Replace(contentURL, "/projects/project-1/", "/projects/project-2/", 1)

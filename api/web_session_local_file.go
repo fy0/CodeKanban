@@ -6,16 +6,18 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 
-	"code-kanban/utils/system"
-
 	"github.com/gofiber/fiber/v2"
 	"gorm.io/gorm"
+
+	"code-kanban/utils"
+	"code-kanban/utils/system"
 )
 
 const webSessionLocalFileRoute = "/api/v1/projects/:projectId/web-sessions/:sessionId/local-files"
@@ -42,6 +44,7 @@ func (c *webSessionController) registerLocalFileRoutes(app *fiber.App) {
 	app.Head(webSessionLocalFileRoute+"/content", c.probeLocalFileContent)
 	app.Get(webSessionLocalFileRoute+"/content", c.serveLocalFileContent)
 	app.Post(webSessionLocalFileRoute+"/open-location", c.openLocalFileLocation)
+	app.Post(webSessionLocalFileRoute+"/open-browser", c.openLocalFileInBrowser)
 }
 
 func (c *webSessionController) probeLocalFileContent(ctx *fiber.Ctx) error {
@@ -60,7 +63,7 @@ func (c *webSessionController) serveLocalFileContent(ctx *fiber.Ctx) error {
 		return err
 	}
 	setWebSessionLocalFileHeaders(ctx, item)
-	if err := sendWebSessionFileStream(ctx, item.Path, item.Info.Size()); err != nil {
+	if err := sendFileStream(ctx, item.Path, item.Info.Size()); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return fiber.NewError(http.StatusNotFound, "file not found")
 		}
@@ -72,15 +75,42 @@ func (c *webSessionController) serveLocalFileContent(ctx *fiber.Ctx) error {
 	return nil
 }
 
-func (c *webSessionController) openLocalFileLocation(ctx *fiber.Ctx) error {
+func (c *webSessionController) resolveLocalFileAction(ctx *fiber.Ctx) (webSessionLocalFile, error) {
 	var input struct {
 		Path string `json:"path"`
 	}
 	if err := ctx.BodyParser(&input); err != nil {
-		return fiber.NewError(http.StatusBadRequest, "invalid request body")
+		return webSessionLocalFile{}, fiber.NewError(http.StatusBadRequest, "invalid request body")
 	}
+	return c.resolveLocalFileRequest(ctx, input.Path)
+}
 
-	item, err := c.resolveLocalFileRequest(ctx, input.Path)
+func (c *webSessionController) openLocalFileInBrowser(ctx *fiber.Ctx) error {
+	item, err := c.resolveLocalFileAction(ctx)
+	if err != nil {
+		return err
+	}
+	// System URL handlers can launch applications. Only pass resolved HTML files.
+	if !isHTMLFile(item.Path) {
+		return fiber.NewError(http.StatusBadRequest, "only HTML files can be opened in the browser")
+	}
+	path := filepath.ToSlash(item.Path)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path // Windows drive letter
+	}
+	target := url.URL{Scheme: "file", Path: path}
+	openBrowser := c.openBrowser
+	if openBrowser == nil {
+		openBrowser = utils.OpenBrowser
+	}
+	if err := openBrowser(target.String()); err != nil {
+		return fiber.NewError(http.StatusServiceUnavailable, "failed to open browser")
+	}
+	return ctx.JSON(fiber.Map{"message": "browser opened"})
+}
+
+func (c *webSessionController) openLocalFileLocation(ctx *fiber.Ctx) error {
+	item, err := c.resolveLocalFileAction(ctx)
 	if err != nil {
 		return err
 	}
@@ -312,7 +342,7 @@ func setWebSessionLocalFileHeaders(ctx *fiber.Ctx, item webSessionLocalFile) {
 	ctx.Set(fiber.HeaderContentLength, strconv.FormatInt(item.Info.Size(), 10))
 }
 
-func sendWebSessionFileStream(ctx *fiber.Ctx, path string, size int64) error {
+func sendFileStream(ctx *fiber.Ctx, path string, size int64) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return err

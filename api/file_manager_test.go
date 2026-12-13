@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +27,82 @@ func TestMimeTypeForDownloadTreatsModAsText(t *testing.T) {
 
 	if got := mimeTypeForDownload("go.mod"); got != "text/plain" {
 		t.Fatalf("mimeTypeForDownload(go.mod) = %q, want text/plain", got)
+	}
+}
+
+func TestFileManagerHTMLPreview(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	t.Chdir(t.TempDir())
+	model.DBClose()
+	if err := model.InitWithDSN(filepath.Join(t.TempDir(), "file-manager.db"), 0, true); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(model.DBClose)
+	project := &tables.ProjectTable{Name: "HTML preview", Path: t.TempDir()}
+	project.Init()
+	if err := model.GetDB().Create(project).Error; err != nil {
+		t.Fatal(err)
+	}
+	app := fiber.New()
+	if err := registerFileManagerRoutes(app, nil, zap.NewNop(), ctx); err != nil {
+		t.Fatal(err)
+	}
+	const page = "pages/示例 #100%.HTML"
+	const css = "body { color: blue }"
+	html := `<link rel="stylesheet" href="../style.css">` + strings.Repeat(" ", 300*1024) + "<p>End</p>"
+	if err := os.Mkdir(filepath.Join(project.Path, "pages"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{page: html, "style.css": css} {
+		if err := os.WriteFile(filepath.Join(project.Path, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := "/api/v1/projects/" + project.ID + "/files"
+	for _, scopeID := range []string{"", "project:" + project.ID} {
+		request := httptest.NewRequest("GET", base+"/preview?scopeId="+url.QueryEscape(scopeID)+"&path="+url.QueryEscape(page), nil)
+		response, err := app.Test(request, -1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var result struct {
+			Body struct {
+				Item struct {
+					InlineURL string
+					Truncated bool
+				}
+			}
+		}
+		err = json.NewDecoder(response.Body).Decode(&result)
+		response.Body.Close()
+		item := result.Body.Item
+		if err != nil || !item.Truncated || !strings.HasPrefix(item.InlineURL, base+"/site/") {
+			t.Fatalf("unexpected preview: %+v, %v", item, err)
+		}
+		location, err := url.Parse(item.InlineURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct{ ref, mime, body string }{
+			{"", "text/html", html},
+			{"../style.css", "text/css", css},
+		} {
+			target := location.ResolveReference(&url.URL{Path: tc.ref}).String()
+			resp, err := app.Test(httptest.NewRequest("GET", target, nil), -1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if err != nil || resp.StatusCode != http.StatusOK || string(body) != tc.body || !strings.HasPrefix(resp.Header.Get("Content-Type"), tc.mime) {
+				t.Fatalf("GET %s: HTTP %d, %s, %d bytes, %v", target, resp.StatusCode, resp.Header.Get("Content-Type"), len(body), err)
+			}
+			csp := resp.Header.Get("Content-Security-Policy")
+			if !strings.Contains(csp, "sandbox allow-scripts") || strings.Contains(csp, "allow-same-origin") {
+				t.Fatalf("unexpected sandbox policy %q", csp)
+			}
+		}
 	}
 }
 

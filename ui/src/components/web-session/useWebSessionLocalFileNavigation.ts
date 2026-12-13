@@ -25,7 +25,12 @@ type LocalFileSession = {
   cwd: string;
 };
 
-export type WebSessionLocalFileAction = '' | 'download' | 'open-file-view' | 'open-location';
+export type WebSessionLocalFileAction =
+  | ''
+  | 'download'
+  | 'open-file-view'
+  | 'open-location'
+  | 'open-browser';
 export type WebSessionLocalFileTarget = {
   projectId: string;
   sessionId: string;
@@ -103,31 +108,42 @@ export function useWebSessionLocalFileNavigation({
           return t('webSession.localFileNotFound');
         case 501:
         case 503:
-          return t('webSession.localFileManagerUnavailable');
+          return action.value === 'open-browser'
+            ? fallback
+            : t('webSession.localFileManagerUnavailable');
       }
     }
     return error instanceof Error && error.message ? error.message : fallback;
   }
 
-  async function openLocation() {
+  async function openOnHost(kind: 'open-location' | 'open-browser') {
     const currentTarget = target.value;
     if (!currentTarget || action.value) {
       return;
     }
-    action.value = 'open-location';
+    action.value = kind;
+    const browser = kind === 'open-browser';
+    const open = browser
+      ? webSessionApi.openLocalFileInBrowser
+      : webSessionApi.openLocalFileLocation;
     try {
-      await webSessionApi.openLocalFileLocation(
-        currentTarget.projectId,
-        currentTarget.sessionId,
-        currentTarget.path
-      );
+      await open(currentTarget.projectId, currentTarget.sessionId, currentTarget.path);
       if (target.value !== currentTarget) {
         return;
       }
-      message.success(t('webSession.localFileOpenLocationSuccess'));
+      message.success(
+        t(
+          browser
+            ? 'webSession.localFileOpenBrowserSuccess'
+            : 'webSession.localFileOpenLocationSuccess'
+        )
+      );
       clear();
     } catch (error) {
-      message.error(formatActionError(error, t('webSession.localFileOpenLocationFailed')));
+      const failed = browser
+        ? 'webSession.localFileOpenBrowserFailed'
+        : 'webSession.localFileOpenLocationFailed';
+      message.error(formatActionError(error, t(failed)));
     } finally {
       action.value = '';
     }
@@ -262,7 +278,8 @@ export function useWebSessionLocalFileNavigation({
     clear,
     handleVisibilityChange,
     openInFileView,
-    openLocation,
+    openLocation: () => openOnHost('open-location'),
+    openInBrowser: () => openOnHost('open-browser'),
     download,
     handleTimelineLinkClick,
   };

@@ -3693,6 +3693,7 @@
       @update:show="handleLocalFileDialogVisibilityChange"
       @open-file-view="handleOpenLocalFileInFileView"
       @open-location="handleOpenLocalFileLocation"
+      @open-browser="handleOpenLocalFileInBrowser"
       @download="handleDownloadLocalFile"
     />
     <WebSessionMessageEditDialog
@@ -4860,6 +4861,7 @@ const {
   handleVisibilityChange: handleLocalFileDialogVisibilityChange,
   openInFileView: handleOpenLocalFileInFileView,
   openLocation: handleOpenLocalFileLocation,
+  openInBrowser: handleOpenLocalFileInBrowser,
   download: handleDownloadLocalFile,
   handleTimelineLinkClick,
 } = useWebSessionLocalFileNavigation({

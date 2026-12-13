@@ -95,6 +95,11 @@ export function extractFileExtension(fileNameOrPath: string): string {
   return base.slice(dotIndex + 1).toLowerCase();
 }
 
+export function isHtmlFile(path: string): boolean {
+  const extension = extractFileExtension(path);
+  return extension === 'html' || extension === 'htm';
+}
+
 export function resolveFileVisualMeta(
   fileNameOrPath: string,
   options?: { kind?: 'file' | 'directory' | 'symlink'; previewKind?: string; expanded?: boolean }

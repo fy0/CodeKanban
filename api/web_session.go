@@ -36,6 +36,7 @@ type webSessionController struct {
 	logger       *zap.Logger
 	upgrader     websocket.Upgrader
 	openExplorer func(string) error
+	openBrowser  func(string) error
 }
 
 type webSessionCountsResponse struct {
@@ -1273,7 +1274,7 @@ func (c *webSessionController) serveImageViewPreview(ctx *fiber.Ctx) error {
 	ctx.Set(fiber.HeaderContentDisposition, "inline")
 	ctx.Set(fiber.HeaderCacheControl, "no-store")
 	ctx.Set(fiber.HeaderContentType, mimeType)
-	return sendWebSessionFileStream(ctx, resolvedPath, info.Size())
+	return sendFileStream(ctx, resolvedPath, info.Size())
 }
 
 func resolveWebSessionImageViewPath(rawPath string, rawCwd string) (string, error) {

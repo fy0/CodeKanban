@@ -371,42 +371,44 @@
   border-radius: 12px;
 }
 
-.chat-markdown .hljs-comment,
-.chat-markdown .hljs-quote {
+.hljs .hljs-comment,
+.hljs .hljs-quote {
   color: var(--app-text-muted, var(--n-text-color-3));
   font-style: italic;
 }
 
-.chat-markdown .hljs-keyword,
-.chat-markdown .hljs-selector-tag,
-.chat-markdown .hljs-literal,
-.chat-markdown .hljs-section,
-.chat-markdown .hljs-link {
+.hljs .hljs-name,
+.hljs .hljs-selector-class,
+.hljs .hljs-selector-id,
+.hljs .hljs-keyword,
+.hljs .hljs-selector-tag,
+.hljs .hljs-literal,
+.hljs .hljs-section,
+.hljs .hljs-link {
   color: var(--app-link, var(--app-info, var(--n-primary-color)));
 }
 
-.chat-markdown .hljs-string,
-.chat-markdown .hljs-title,
-.chat-markdown .hljs-name,
-.chat-markdown .hljs-attr,
-.chat-markdown .hljs-attribute,
-.chat-markdown .hljs-template-tag {
-  color: var(--app-success, var(--n-success-color));
+.hljs .hljs-string,
+.hljs .hljs-title,
+.hljs .hljs-attribute,
+.hljs .hljs-template-tag {
+  color: var(--app-change-addition, var(--app-success, var(--n-success-color)));
 }
 
-.chat-markdown .hljs-number,
-.chat-markdown .hljs-symbol,
-.chat-markdown .hljs-bullet,
-.chat-markdown .hljs-variable,
-.chat-markdown .hljs-built_in,
-.chat-markdown .hljs-builtin-name {
-  color: var(--app-warning, var(--n-warning-color));
+.hljs .hljs-attr,
+.hljs .hljs-number,
+.hljs .hljs-symbol,
+.hljs .hljs-bullet,
+.hljs .hljs-variable,
+.hljs .hljs-built_in,
+.hljs .hljs-builtin-name {
+  color: var(--app-change-warning, var(--app-warning, var(--n-warning-color)));
 }
 
-.chat-markdown .hljs-type,
-.chat-markdown .hljs-class,
-.chat-markdown .hljs-function,
-.chat-markdown .hljs-title.function_ {
+.hljs .hljs-type,
+.hljs .hljs-class,
+.hljs .hljs-function,
+.hljs .hljs-title.function_ {
   color: color-mix(
     in srgb,
     var(--app-text-primary, #111827) 72%,
@@ -414,9 +416,9 @@
   );
 }
 
-.chat-markdown .hljs-meta,
-.chat-markdown .hljs-regexp,
-.chat-markdown .hljs-operator {
+.hljs .hljs-meta,
+.hljs .hljs-regexp,
+.hljs .hljs-operator {
   color: color-mix(
     in srgb,
     var(--app-info, var(--n-info-color, #2563eb)) 72%,
@@ -424,20 +426,20 @@
   );
 }
 
-.chat-markdown .hljs-addition {
+.hljs .hljs-addition {
   color: var(--app-success, var(--n-success-color));
   background: var(--app-success-soft, color-mix(in srgb, var(--n-success-color) 12%, transparent));
 }
 
-.chat-markdown .hljs-deletion {
+.hljs .hljs-deletion {
   color: var(--app-error, var(--n-error-color));
   background: var(--app-error-soft, color-mix(in srgb, var(--n-error-color) 12%, transparent));
 }
 
-.chat-markdown .hljs-emphasis {
+.hljs .hljs-emphasis {
   font-style: italic;
 }
 
-.chat-markdown .hljs-strong {
+.hljs .hljs-strong {
   font-weight: 600;
 }

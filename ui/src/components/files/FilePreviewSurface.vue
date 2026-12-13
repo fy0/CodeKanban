@@ -137,24 +137,26 @@
           </button>
         </div>
 
-        <!-- Markdown rendered vs source toggle -->
+        <!-- Rendered page / source toggle -->
         <div
-          v-if="previewMode === 'file' && isMarkdownPreview && !editing"
+          v-if="previewMode === 'file' && (isMarkdownPreview || isHtmlPreview) && !editing"
           class="preview-segmented"
         >
           <button
             type="button"
             class="preview-seg-btn"
-            :class="{ 'is-active': markdownView === 'rendered' }"
-            @click="markdownView = 'rendered'"
+            :class="{ 'is-active': showRendered }"
+            :aria-pressed="showRendered"
+            @click="contentView = 'rendered'"
           >
             {{ t('fileManager.markdownRendered') }}
           </button>
           <button
             type="button"
             class="preview-seg-btn"
-            :class="{ 'is-active': markdownView === 'source' }"
-            @click="markdownView = 'source'"
+            :class="{ 'is-active': !showRendered }"
+            :aria-pressed="!showRendered"
+            @click="contentView = 'source'"
           >
             {{ t('fileManager.markdownSource') }}
           </button>
@@ -321,7 +323,7 @@
       <div
         class="file-preview-body"
         :class="{
-          'is-flush': showCodeViewer,
+          'is-flush': showCodeViewer || showHtmlFrame,
           'is-media': previewResult.previewKind === 'image' || previewResult.previewKind === 'pdf',
         }"
       >
@@ -333,8 +335,16 @@
             @click="emit('image-preview')"
           />
         </div>
+        <iframe
+          v-else-if="showHtmlFrame"
+          :src="previewResult.inlineUrl"
+          :title="previewResult.entry.name"
+          class="file-preview-html"
+          sandbox="allow-scripts"
+          referrerpolicy="no-referrer"
+        ></iframe>
         <div
-          v-else-if="previewResult.previewKind === 'markdown' && markdownView === 'rendered' && !editing"
+          v-else-if="isMarkdownPreview && showRendered"
           class="file-preview-markdown chat-markdown"
           @click.capture="handleMarkdownClick"
           v-html="renderedMarkdown"
@@ -376,7 +386,7 @@
         </div>
       </div>
 
-      <div v-if="previewResult.truncated" class="file-preview-truncated">
+      <div v-if="previewResult.truncated && !showHtmlFrame" class="file-preview-truncated">
         {{ previewTruncatedLabel }}
       </div>
     </template>
@@ -414,7 +424,7 @@ import { useI18n } from 'vue-i18n';
 import FileEntryIcon from '@/components/files/FileEntryIcon.vue';
 import CodeContentViewer from '@/components/files/CodeContentViewer.vue';
 import StructuredDiffViewer from '@/components/files/StructuredDiffViewer.vue';
-import { resolveFileVisualMeta } from '@/components/files/fileIconResolver';
+import { isHtmlFile, resolveFileVisualMeta } from '@/components/files/fileIconResolver';
 import type { FilePreviewMode } from '@/components/files/fileManagerDiff';
 import type {
   FileManagerDiffResult,
@@ -537,7 +547,7 @@ function t(key: string, params?: Record<string, unknown>): string {
 }
 const diffViewStyle = useStorage<'unified' | 'split'>('codekanban-diff-view-style', 'unified');
 const wordWrap = useStorage<boolean>('codekanban-preview-word-wrap', false);
-const markdownView = ref<'rendered' | 'source'>('rendered');
+const contentView = ref<'rendered' | 'source'>();
 const editing = ref(false);
 const draftContent = ref('');
 const copiedTarget = ref<'' | 'path' | 'content'>('');
@@ -567,6 +577,16 @@ const showHeader = computed(
 );
 
 const isMarkdownPreview = computed(() => props.previewResult?.previewKind === 'markdown');
+const isHtmlPreview = computed(
+  () => props.previewResult?.previewKind === 'text' && isHtmlFile(props.previewResult.entry.name)
+);
+// HTML can run scripts, so render it only after an explicit click.
+const showRendered = computed(
+  () =>
+    !editing.value &&
+    (contentView.value ? contentView.value === 'rendered' : isMarkdownPreview.value)
+);
+const showHtmlFrame = computed(() => isHtmlPreview.value && showRendered.value);
 const isEditableText = computed(
   () =>
     props.previewResult?.previewKind === 'text' ||
@@ -588,10 +608,7 @@ const effectiveTextContent = computed(() => {
 
 const showCodeViewer = computed(() => {
   if (!props.previewResult) return false;
-  if (props.previewResult.previewKind === 'text') return true;
-  if (props.previewResult.previewKind === 'markdown') {
-    return editing.value || markdownView.value === 'source';
-  }
+  if (isEditableText.value) return !showRendered.value;
   return props.previewResult.previewKind === 'binary' && Boolean(props.previewFallbackText);
 });
 
@@ -663,11 +680,11 @@ const footerRightText = computed(() => {
 const showFooter = computed(() => Boolean(footerMeta.value || footerRightText.value));
 
 watch(
-  () => [effectivePath.value, props.previewMode],
+  [effectivePath, () => props.previewMode, () => props.previewResult?.inlineUrl],
   () => {
     editing.value = false;
     draftContent.value = '';
-    markdownView.value = 'rendered';
+    contentView.value = undefined;
   }
 );
 
@@ -1066,6 +1083,14 @@ function handleMarkdownClick(event: MouseEvent) {
   border: 1px solid var(--app-border);
   border-radius: 8px;
   background: var(--app-surface-sunken);
+}
+
+.file-preview-html {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: white;
 }
 
 .file-preview-media {

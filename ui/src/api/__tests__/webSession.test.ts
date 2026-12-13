@@ -663,4 +663,13 @@ describe('webSessionApi local files', () => {
       { path: 'C:\\Temp\\report.csv' }
     );
   });
+
+  it('requests a browser launch through the session endpoint', async () => {
+    await webSessionApi.openLocalFileInBrowser('project/1', 'session 2', 'docs/example #1.html');
+
+    expect(postMethodMock).toHaveBeenCalledWith(
+      '/projects/project%2F1/web-sessions/session%202/local-files/open-browser',
+      { path: 'docs/example #1.html' }
+    );
+  });
 });

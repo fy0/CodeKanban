@@ -1292,6 +1292,15 @@ export const webSessionApi = {
       .send();
   },
 
+  async openLocalFileInBrowser(projectId: string, sessionId: string, path: string): Promise<void> {
+    await http
+      .Post(
+        `/projects/${encodeURIComponent(projectId)}/web-sessions/${encodeURIComponent(sessionId)}/local-files/open-browser`,
+        { path }
+      )
+      .send();
+  },
+
   startLocalFileDownload(projectId: string, sessionId: string, path: string) {
     if (typeof document === 'undefined') {
       throw new Error('browser download is unavailable in the current environment');

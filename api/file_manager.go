@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -50,6 +51,7 @@ func registerFileManagerRoutes(app *fiber.App, cfg *utils.AppConfig, logger *zap
 	app.Get(base+"/statuses", ctrl.handleStatuses)
 	app.Get(base+"/search", ctrl.handleSearch)
 	app.Get(base+"/preview", ctrl.handlePreview)
+	app.Get(base+"/site/:scopeId/*", ctrl.handleSiteFile)
 	app.Get(base+"/diff", ctrl.handleDiff)
 	app.Get(base+"/content", ctrl.handleContent)
 	app.Put(base+"/content", ctrl.handleWriteTextFile)
@@ -243,17 +245,64 @@ func (c *fileManagerController) handlePreview(ctx *fiber.Ctx) error {
 }
 
 func writeFilePreview(ctx *fiber.Ctx, item *filemanager.PreviewResult, projectID, scopeID, path string) error {
+	inlineURL := buildFileContentURL(projectID, scopeID, path, "inline")
+	if item.PreviewKind == filemanager.PreviewKindText && isHTMLFile(item.Entry.Name) {
+		// Keep the directory hierarchy so the browser can resolve relative assets.
+		siteScope := scopeID
+		if siteScope == "" {
+			siteScope = "default"
+		}
+		site := url.URL{Path: "/api/v1/projects/" + projectID + "/files/site/" + siteScope + "/" + item.Entry.Path}
+		inlineURL = site.String()
+	}
 	resp := h.NewItemResponse(struct {
 		*filemanager.PreviewResult
 		InlineURL   string `json:"inlineUrl"`
 		DownloadURL string `json:"downloadUrl"`
 	}{
 		PreviewResult: item,
-		InlineURL:     buildFileContentURL(projectID, scopeID, path, "inline"),
+		InlineURL:     inlineURL,
 		DownloadURL:   buildFileContentURL(projectID, scopeID, path, "attachment"),
 	})
 	resp.Status = http.StatusOK
 	return ctx.Status(http.StatusOK).JSON(resp)
+}
+
+func isHTMLFile(name string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
+	return ext == ".html" || ext == ".htm"
+}
+
+func (c *fileManagerController) handleSiteFile(ctx *fiber.Ctx) error {
+	path, err := url.PathUnescape(ctx.Params("*"))
+	if err != nil {
+		return fiber.NewError(http.StatusBadRequest, "invalid preview path")
+	}
+	scopeID := ctx.Params("scopeId")
+	if scopeID == "default" {
+		scopeID = ""
+	}
+	_, filePath, info, _, err := c.service.ResolveFile(ctx.UserContext(), ctx.Params("projectId"), scopeID, path)
+	if err != nil {
+		return c.writeError(ctx, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fiber.NewError(http.StatusBadRequest, "expected a regular file")
+	}
+	// Keep the preview isolated even when its URL is opened outside the iframe.
+	ctx.Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; "+
+		"script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "+
+		"img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; "+
+		"form-action 'none'; frame-ancestors 'self'")
+	ctx.Set("Referrer-Policy", "no-referrer")
+	ctx.Set("X-Content-Type-Options", "nosniff")
+	ctx.Set(fiber.HeaderCacheControl, "no-store")
+	contentType := mimeTypeForDownload(info.Name())
+	if isHTMLFile(info.Name()) {
+		contentType = fiber.MIMETextHTMLCharsetUTF8
+	}
+	ctx.Set(fiber.HeaderContentType, contentType)
+	return sendFileStream(ctx, filePath, info.Size())
 }
 
 func (c *fileManagerController) handleDiff(ctx *fiber.Ctx) error {
