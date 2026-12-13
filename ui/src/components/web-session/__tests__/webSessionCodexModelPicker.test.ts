@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { buildModelPickerGroups } from '../webSessionModelGroups';
+import { filterUnifiedModelPickerGroups } from '../webSessionModelPicker';
 import type { WebSessionCodexModelInfo } from '@/types/models';
 import {
   codexModelSelectionValue,
@@ -87,32 +89,28 @@ describe('Codex model picker', () => {
     expect(new Set(values).size).toBe(values.length);
   });
 
-  it('keeps search results to one row per model while retaining recently used combinations', () => {
-    const groups = resolveCodexModelOptionGroups({
-      models,
-      query: '  SOL ',
-      recentValues: [codexModelSelectionValue('gpt-6.1-sol', 'ultra')],
-    });
-    expect(groups.map(group => group.key)).toEqual(['codex-recent', 'codex-all']);
-    expect(parseCodexModelSelection(groups[0]?.children[0]?.value ?? '')).toEqual({
-      model: 'gpt-6.1-sol',
-      reasoningEffort: 'ultra',
-    });
-    expect(groups[1]?.children.map(option => option.value)).toEqual(['gpt-6.1-sol', 'gpt-6.2-sol']);
-    expect(groups[1]?.children[0]?.accentLabel).toBeUndefined();
-    expect(resolveCodexModelOptionGroups({ models, query: 'mini ultra' })).toEqual([]);
-  });
-
-  it('searches translated strength labels within recently used combinations', () => {
-    const groups = resolveCodexModelOptionGroups({
-      models,
+  it('searches both the catalog and localized recent effort labels', () => {
+    const groups = buildModelPickerGroups({
+      agent: 'codex',
+      activeModel: 'gpt-6.1-sol',
+      catalog: { models },
       recentValues: [codexModelSelectionValue('gpt-6.1-sol', 'default')],
-      query: '6.1 默认',
-      effortLabel: effort => (effort === 'default' ? '默认' : effort),
+      customOptions: [],
+      useCCR: false,
+      t: key => (key === 'common.default' ? '默认' : key),
     });
-    expect(groups).toHaveLength(1);
-    expect(groups[0]?.key).toBe('codex-recent');
-    expect(groups[0]?.children[0]?.accentLabel).toBe('默认');
+    const matches = filterUnifiedModelPickerGroups(groups, '  SOL ');
+    expect(matches.map(group => group.key)).toEqual(['codex-recent', 'codex-all']);
+    expect(matches[1]?.items.map(item => item.modelId)).toEqual(['gpt-6.1-sol', 'gpt-6.2-sol']);
+    const recent = filterUnifiedModelPickerGroups(groups, '6.1 默认');
+    expect(recent).toHaveLength(1);
+    expect(recent[0]?.items[0]).toMatchObject({
+      modelId: 'gpt-6.1-sol',
+      accentLabel: '默认',
+      encodedEffort: 'default',
+      removeKind: 'recent',
+    });
+    expect(filterUnifiedModelPickerGroups(groups, 'mini ultra')).toEqual([]);
   });
 
   it('drops unsupported, hidden and removed model combinations while retaining explicit custom models', () => {
@@ -141,8 +139,10 @@ describe('Codex model picker', () => {
   });
 
   it('uses the offline catalog and its known reasoning strengths when runtime discovery is unavailable', () => {
-    const groups = resolveCodexModelOptionGroups({ query: '.6' });
-    const options = groups.flatMap(group => group.children);
+    const groups = resolveCodexModelOptionGroups();
+    const options = groups
+      .flatMap(group => group.children)
+      .filter(option => option.value.startsWith('gpt-5.6'));
     expect(options.map(option => option.value)).toEqual([
       'gpt-5.6-luna',
       'gpt-5.6-terra',

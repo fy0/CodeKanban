@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -14,7 +12,6 @@ import {
   defaultPermissionLevelForAgent,
   defaultReasoningEffortForAgent,
   duplicateDevinModelOptionValue,
-  filterPiModelOptionGroups,
   normalizeDevinModelOptionValue,
   parseDevinCostSummary,
   rememberCustomModel,
@@ -40,10 +37,7 @@ import {
   resolvePiModelOptions,
   resolvePiPrimaryModelOptions,
   resolvePiReasoningEfforts,
-  shouldSuppressPiModelMenuClose,
 } from '@/components/web-session/webSessionModelOptions';
-
-const panelSource = readFileSync(new URL('../WebSessionPanel.vue', import.meta.url), 'utf8');
 
 function codexModel(model: string, displayName = model) {
   return {
@@ -60,24 +54,6 @@ const codexBuiltinAdditions = ['gpt-6.2-astra', 'gpt-6.2-sol'].map(model =>
 const codexBuiltinAdditionValues = codexBuiltinAdditions.map(option => option.value);
 
 describe('webSessionModelOptions', () => {
-  it('opens the shared model search catalog directly and keeps searches when entering the menu', () => {
-    expect(panelSource).toContain('<template v-if="hasModelSearch" #header>');
-    expect(panelSource).not.toContain('showAllPiModels');
-    expect(panelSource).toContain('show === showModelSelector.value ||');
-  });
-
-  it('controls model detail popovers and dismisses them through the select scroll event', () => {
-    expect(panelSource).toContain('@scroll="clearModelOptionPopovers"');
-    expect(panelSource).toMatch(
-      /show:\s*showModelSelector\.value &&\s*modelOptionPopoverValues\.value\.has/
-    );
-    expect(panelSource).toMatch(
-      /function clearModelOptionPopovers\(\) \{\s*modelOptionPopoverValues\.value = new Set\(\);/
-    );
-    expect(panelSource).toContain('animated: false');
-    expect(panelSource.match(/@update:value="clearModelOptionPopovers"/g)).toHaveLength(1);
-  });
-
   it('uses the Devin catalog for model, reasoning, and pricing metadata', () => {
     const models = [
       {
@@ -802,65 +778,6 @@ describe('webSessionModelOptions', () => {
     expect(efforts).not.toContain('xhigh');
   });
 
-  it('keeps the Pi catalog open for IME composition without blocking explicit closes', () => {
-    expect(
-      shouldSuppressPiModelMenuClose('show-change', {
-        catalogOpen: true,
-        searchFocused: true,
-        searchComposing: true,
-      })
-    ).toBe(true);
-    expect(
-      shouldSuppressPiModelMenuClose('pointer-leave', {
-        catalogOpen: true,
-        searchFocused: true,
-        searchComposing: false,
-      })
-    ).toBe(true);
-    expect(
-      shouldSuppressPiModelMenuClose('show-change', {
-        catalogOpen: true,
-        searchFocused: true,
-        searchComposing: false,
-      })
-    ).toBe(false);
-    expect(
-      shouldSuppressPiModelMenuClose('pointer-leave', {
-        catalogOpen: false,
-        searchFocused: true,
-        searchComposing: true,
-      })
-    ).toBe(false);
-  });
-
-  it('filters the full Pi catalog by provider, model name, or model id', () => {
-    const groups = resolvePiModelOptionGroups([
-      {
-        provider: 'anthropic',
-        id: 'claude-sonnet-4',
-        name: 'Claude Sonnet 4',
-        reasoning: true,
-        input: ['text'],
-        contextWindow: 200000,
-        maxTokens: 32000,
-      },
-      {
-        provider: 'openai',
-        id: 'gpt-4.1',
-        name: 'GPT 4.1',
-        reasoning: false,
-        input: ['text'],
-        contextWindow: 1000000,
-        maxTokens: 32000,
-      },
-    ]);
-
-    expect(filterPiModelOptionGroups(groups, 'OPENAI')).toEqual([groups[1]]);
-    expect(filterPiModelOptionGroups(groups, 'sonnet')).toEqual([groups[0]]);
-    expect(filterPiModelOptionGroups(groups, 'gpt-4.1')).toEqual([groups[1]]);
-    expect(filterPiModelOptionGroups(groups, 'missing')).toEqual([]);
-  });
-
   it('shows Pi recent models before provider categories without duplicate values', () => {
     const catalog = [
       { provider: 'openai', id: 'gpt-5.4', name: 'GPT-5.4', reasoning: true },
@@ -892,12 +809,6 @@ describe('webSessionModelOptions', () => {
     ]);
     const values = groups.flatMap(group => group.children.map(option => option.value));
     expect(new Set(values).size).toBe(catalog.length);
-    expect(filterPiModelOptionGroups(groups, 'anthropic')[0]?.children[0]?.value).toBe(
-      'anthropic/sonnet'
-    );
-    expect(filterPiModelOptionGroups(groups, 'gpt-5.5')[0]?.children[0]?.value).toBe(
-      'openai/gpt-5.5'
-    );
     expect(resolvePiModelOptionGroups(catalog, ['missing/model'])).toEqual(
       resolvePiModelOptionGroups(catalog)
     );
@@ -1035,8 +946,8 @@ describe('webSessionModelOptions', () => {
 describe('AGY model options', () => {
   const models = [
     {
-      model: 'gemini-4-neon',
-      displayName: 'Gemini 4 Neon',
+      model: 'gemini-2.5-pro',
+      displayName: 'Gemini 2.5 Pro',
       description: 'Adjustable reasoning',
       maxContextTokens: 1048576,
       effortAdjustable: true,
@@ -1048,12 +959,12 @@ describe('AGY model options', () => {
   it('maps catalog labels and model detail', () => {
     expect(resolveAgyModelOptions(models)).toMatchObject([
       {
-        label: 'Gemini 4 Neon',
-        value: 'gemini-4-neon',
-        menuLabel: 'Gemini 4 Neon',
+        label: 'Gemini 2.5 Pro',
+        value: 'gemini-2.5-pro',
+        menuLabel: 'Gemini 2.5 Pro',
         modelDescription: 'Adjustable reasoning',
         detail: {
-          title: 'Gemini 4 Neon',
+          title: 'Gemini 2.5 Pro',
           description: 'Adjustable reasoning',
           contextTokens: 1048576,
           efforts: ['low', 'high'],
@@ -1065,7 +976,7 @@ describe('AGY model options', () => {
 
   it.each([
     { model: 'gemini-fixed', expected: ['default'] },
-    { model: 'gemini-4-neon', expected: ['default', 'low', 'high'] },
+    { model: 'gemini-2.5-pro', expected: ['default', 'low', 'high'] },
     { model: 'unknown', expected: ['default', 'low', 'medium', 'high', 'xhigh', 'max'] },
   ])('resolves reasoning efforts for $model', ({ model, expected }) => {
     expect(resolveAgyReasoningEfforts(models, model)).toEqual(expected);
@@ -1073,7 +984,7 @@ describe('AGY model options', () => {
 
   it('uses runtime model defaults and honors configured AGY settings', () => {
     expect(defaultModelForAgent('agy')).toBe('');
-    expect(defaultModelForAgent('agy', '  gemini-4-neon  ')).toBe('gemini-4-neon');
+    expect(defaultModelForAgent('agy', '  gemini-2.5-pro  ')).toBe('gemini-2.5-pro');
     expect(defaultPermissionLevelForAgent('agy')).toBe('elevated');
     expect(defaultPermissionLevelForAgent('agy', 'standard')).toBe('default');
     expect(defaultPermissionLevelForAgent('agy', 'yolo')).toBe('yolo');

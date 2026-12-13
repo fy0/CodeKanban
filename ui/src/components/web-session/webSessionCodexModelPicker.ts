@@ -50,7 +50,6 @@ export function resolveCodexModelOptionGroups({
   customModels = [],
   recentValues = [],
   currentModel = '',
-  query = '',
   labels = {},
   effortLabel = effort => effort.charAt(0).toUpperCase() + effort.slice(1),
 }: {
@@ -58,7 +57,6 @@ export function resolveCodexModelOptionGroups({
   customModels?: string[];
   recentValues?: string[];
   currentModel?: string;
-  query?: string;
   labels?: { recent?: string; all?: string };
   effortLabel?: (effort: WebSessionReasoningEffort) => string;
 } = {}): WebSessionModelOptionGroup[] {
@@ -71,15 +69,6 @@ export function resolveCodexModelOptionGroups({
     },
   }));
   const optionsByValue = new Map(options.map(option => [option.value, option]));
-  const combinationOption = (
-    option: WebSessionModelOption,
-    effort: WebSessionReasoningEffort
-  ): WebSessionModelOption => ({
-    ...option,
-    value: codexModelSelectionValue(option.value, effort),
-    accentLabel: effortLabel(effort),
-    searchText: `${option.value} ${option.menuLabel} ${option.label} ${effort} ${effortLabel(effort)}`,
-  });
   const recent: WebSessionModelOption[] = [];
   for (const value of new Set(recentValues)) {
     const selection = parseCodexModelSelection(value);
@@ -92,29 +81,27 @@ export function resolveCodexModelOptionGroups({
     ) {
       continue;
     }
-    recent.push({ ...combinationOption(option, selection.reasoningEffort), removable: true });
+    recent.push({
+      ...option,
+      value,
+      accentLabel: effortLabel(selection.reasoningEffort),
+      searchText: selection.reasoningEffort,
+      removable: true,
+    });
   }
 
-  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = (option: WebSessionModelOption) => {
-    const text = [option.value, option.menuLabel, option.label, option.searchText]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase();
-    return terms.every(term => text.includes(term));
-  };
   return [
     {
       type: 'group' as const,
       key: 'codex-recent',
       label: labels.recent ?? 'Recently Used',
-      children: terms.length ? recent.filter(matches) : recent,
+      children: recent,
     },
     {
       type: 'group' as const,
       key: 'codex-all',
       label: labels.all ?? 'All Models',
-      children: options.filter(matches),
+      children: options,
     },
   ].filter(group => group.children.length);
 }

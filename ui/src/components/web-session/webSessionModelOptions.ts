@@ -1,3 +1,7 @@
+import {
+  FALLBACK_AGY_REASONING_EFFORTS,
+  resolveAgySupportedEfforts,
+} from './webSessionAgyModelPicker';
 import type {
   WebSessionAgent,
   WebSessionAgentDefaultPermissionLevel,
@@ -17,6 +21,7 @@ import {
   EFFECTIVE_DEFAULT_WEB_SESSION_CODEX_PERMISSION_LEVEL,
   EFFECTIVE_DEFAULT_WEB_SESSION_CODEX_REASONING_EFFORT,
   GENERIC_CODEX_REASONING_EFFORTS,
+  WEB_SESSION_REASONING_EFFORTS,
 } from '@/constants/webSessionDefaults';
 
 export type WebSessionAgentOption = WebSessionAgent;
@@ -80,25 +85,6 @@ export const CUSTOM_MODEL_VALUE = '__custom_model__';
 export const MORE_MODELS_VALUE = '__more_models__';
 export const CUSTOM_MODEL_STORAGE_LIMIT = 20;
 export const PI_FREQUENT_MODEL_LIMIT = 6;
-
-export type PiModelMenuCloseSource = 'show-change' | 'pointer-leave';
-
-export function shouldSuppressPiModelMenuClose(
-  source: PiModelMenuCloseSource,
-  state: {
-    catalogOpen: boolean;
-    searchFocused: boolean;
-    searchComposing: boolean;
-  }
-) {
-  if (!state.catalogOpen) {
-    return false;
-  }
-  if (source === 'pointer-leave') {
-    return state.searchFocused || state.searchComposing;
-  }
-  return state.searchComposing;
-}
 
 const PI_PRIMARY_MODEL_ID_ORDER = [
   'gpt-5.4',
@@ -306,26 +292,6 @@ export function resolvePiModelOptionGroups(
       children,
     })),
   ];
-}
-
-export function filterPiModelOptionGroups(
-  groups: WebSessionModelOptionGroup[],
-  query: string
-): WebSessionModelOptionGroup[] {
-  const normalizedQuery = query.trim().toLowerCase();
-  if (!normalizedQuery) {
-    return groups;
-  }
-  return groups.flatMap(group => {
-    const children = group.children.filter(option =>
-      [group.label, option.label, option.menuLabel, option.value]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-        .includes(normalizedQuery)
-    );
-    return children.length > 0 ? [{ ...group, children }] : [];
-  });
 }
 
 export function resolvePiReasoningEfforts(
@@ -941,9 +907,11 @@ export function resolveCodexReasoningEfforts(
   }
   const catalogModel = catalog.find(item => item.model.trim().toLowerCase() === normalizedModel);
   if (catalogModel) {
-    return [
-      ...new Set(catalogModel.supportedReasoningEfforts.filter(effort => effort !== 'default')),
-    ];
+    // The live catalog can advertise efforts the session backend cannot persist yet.
+    const supported = catalogModel.supportedReasoningEfforts.filter(
+      effort => effort !== 'default' && WEB_SESSION_REASONING_EFFORTS.includes(effort)
+    );
+    return [...new Set(supported)];
   }
   const fallback = CODEX_REASONING_EFFORT_FALLBACKS[normalizedModel];
   return fallback
@@ -951,7 +919,9 @@ export function resolveCodexReasoningEfforts(
     : GENERIC_CODEX_REASONING_EFFORTS.filter(effort => effort !== 'default');
 }
 
-export function resolveAgyModelOptions(models: WebSessionAgyModelInfo[] = []): WebSessionModelOption[] {
+export function resolveAgyModelOptions(
+  models: WebSessionAgyModelInfo[] = []
+): WebSessionModelOption[] {
   return models.map(model => {
     const label = model.displayName || model.model;
     return {
@@ -973,17 +943,10 @@ export function resolveAgyReasoningEfforts(
   models: WebSessionAgyModelInfo[],
   selectedModel: string
 ): WebSessionReasoningEffort[] {
-  const model = models.find(entry => entry.model === selectedModel);
-  if (model?.effortAdjustable === false) {
-    return ['default'];
-  }
-  if (model?.supportedReasoningEfforts?.length) {
-    return [
-      'default',
-      ...new Set(model.supportedReasoningEfforts.filter(effort => effort !== 'default')),
-    ];
-  }
-  return ['default', 'low', 'medium', 'high', 'xhigh', 'max'];
+  const supported = selectedModel.trim()
+    ? resolveAgySupportedEfforts(models, selectedModel)
+    : FALLBACK_AGY_REASONING_EFFORTS;
+  return ['default', ...supported];
 }
 
 export const BUILTIN_DEFAULT_MODELS: Record<WebSessionAgentOption, string> = {

@@ -17,6 +17,17 @@ const config = {
   hasClaudeCode: true,
   hasPi: true,
   hasDevin: true,
+  hasAgy: true,
+  supportsAgyWebSession: true,
+  agyDefaultModel: "gemini-first",
+  agyDefaultReasoningEffort: "high",
+  agyModels: ["gemini-first", "gemini-second"].map((model) => ({
+    model,
+    displayName: model,
+    defaultReasoningEffort: "high",
+    supportedReasoningEfforts: ["low", "high"],
+    effortAdjustable: true,
+  })),
   supportsWebSession: true,
   supportsPiWebSession: true,
   piRpcCompatible: true,
@@ -85,15 +96,30 @@ try {
     })();`,
   });
   const menuVisible =
-    "document.querySelector('.web-session-model-select-menu')?.checkVisibility()";
-  const searchInput =
-    ".web-session-model-select-menu .pi-model-search-header input";
+    "document.querySelector('.model-picker-panel')?.checkVisibility()";
+  const searchInput = ".model-picker-panel .model-picker-search-header input";
   const normalize = (text) => text.replace(/[^a-z0-9]/gi, "").toLowerCase();
   let activeSessionId;
   async function openMenu() {
-    await page.click(".model-select");
+    const point = await page.evaluate(`(() => {
+      const rect = document.querySelector('.model-picker-trigger').getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    })()`);
+    await page.command("Input.dispatchMouseEvent", {
+      type: "mouseMoved",
+      ...point,
+    });
+    await delay(50);
+    assert.equal(
+      await page.evaluate("Boolean(" + menuVisible + ")"),
+      false,
+      "Hover must not open the picker",
+    );
+    await page.click(".model-picker-trigger");
     await page.wait(menuVisible);
-    await delay(250);
+    await page.wait(
+      "document.querySelector('.model-picker-panel').offsetWidth > 400",
+    );
   }
   async function verifySearchDismissal(
     agent,
@@ -120,7 +146,7 @@ try {
       "The search must stay open while typing even if the pointer leaves",
     );
     if (blurOnly) {
-      // No outside click or new pointer-leave event to trigger another close.
+      // Moving focus within the picker must not cancel an explicit selection.
       await page.evaluate(
         `document.querySelector(${JSON.stringify(searchInput)}).blur()`,
       );
@@ -140,7 +166,11 @@ try {
       false,
       "Ending composition after blur must not steal focus back to the search",
     );
-    await page.wait(`!(${menuVisible})`, 2500);
+    if (blurOnly) {
+      assert.equal(await page.evaluate("Boolean(" + menuVisible + ")"), true);
+      await page.click(".model-picker-trigger");
+    }
+    await page.wait("!(" + menuVisible + ")", 2500);
     await openMenu();
     assert.equal(
       await page.evaluate(
@@ -172,10 +202,11 @@ try {
         `document.querySelector(${JSON.stringify(searchInput)}).dispatchEvent(new CompositionEvent('compositionstart', {bubbles:true}))`,
       );
     }
-    const optionPoint = () => page.evaluate(`(() => {
-      const option = [...document.querySelectorAll('.web-session-model-select-menu .n-base-select-option')].find(e =>
+    const optionPoint = () =>
+      page.evaluate(`(() => {
+      const option = [...document.querySelectorAll('.model-picker-panel .model-picker-model-item')].find(e =>
         e.innerText.replace(/[^a-z0-9]/gi, '').toLowerCase().includes(${JSON.stringify(normalize(label))}) &&
-        (!${recent} || e.dataset.modelRecent === 'true')
+        (!${recent} || e.querySelector('.model-picker-remove-btn'))
       );
       if (!option) throw Error('Missing option: ' + ${JSON.stringify(label)});
       option.scrollIntoView({block:'nearest', behavior:'instant'});
@@ -188,7 +219,6 @@ try {
       ...point,
     });
     await delay(150);
-    // Opening the catalog can still scroll to the current/recent model after hover.
     point = await optionPoint();
     await page.command("Input.dispatchMouseEvent", {
       type: "mousePressed",
@@ -203,6 +233,14 @@ try {
       ...point,
     });
     try {
+      if (!recent) {
+        const effort =
+          ".model-picker-effort-item:is(.is-selected, .is-suggested)";
+        await page.wait(
+          "document.querySelector(" + JSON.stringify(effort) + ")",
+        );
+        await page.click(effort);
+      }
       await page.wait(`!(${menuVisible})`, 2500);
     } catch (error) {
       console.log(
@@ -211,7 +249,7 @@ try {
         label,
         point,
         await page.evaluate(`(() => {
-        const menu=document.querySelector('.web-session-model-select-menu');
+        const menu=document.querySelector('.model-picker-panel');
         const hit=document.elementFromPoint(${point.x},${point.y});
         return {selected:document.querySelector('.model-select')?.innerText,menu:menu?.innerText,hit:hit?.outerHTML,errors:${JSON.stringify(errors)}};
       })()`),
@@ -221,10 +259,6 @@ try {
       await page.screenshot(path.join(dir, `${agent}-failure.png`));
       throw error;
     }
-    await page.wait(
-      "!document.querySelector('.model-option-detail')?.checkVisibility()",
-      2500,
-    );
     const selected = await page.evaluate(
       "document.querySelector('.model-select').innerText",
     );
@@ -355,6 +389,37 @@ try {
     passed.push(`${agent}: outside click after reopening`);
     console.log("PASS", passed.at(-1));
   }
+  // Restore a saved draft with a non-default model, effort and auto-compact threshold.
+  const savedDraft = {
+    id: "draft_agy_fixture",
+    projectId: env.project.id,
+    worktreeId: env.worktree.id,
+    agent: "agy",
+    model: "gemini-second",
+    reasoningEffort: "low",
+    contextWindowSetting: 500000,
+  };
+  await page.command("Page.addScriptToEvaluateOnNewDocument", {
+    source: `localStorage.setItem('workspace-web-session-draft-tabs', JSON.stringify(${JSON.stringify({ [env.project.id]: [savedDraft] })}));
+      window.fixtureDraftLoaded = true;`,
+  });
+  await page.command("Page.reload");
+  await page.wait(
+    "window.fixtureDraftLoaded && document.querySelector('.desktop-header-icon-button')",
+  );
+  await page.click(".desktop-header-icon-button");
+  await page.wait(
+    "document.querySelector('.model-picker-trigger')?.textContent.includes('gemini-second')",
+  );
+  await page.wait(
+    "document.querySelector('.model-picker-trigger-effort')?.textContent.trim() === 'Low'",
+  );
+  await page.click(".composer-settings-trigger");
+  await page.wait(
+    "document.querySelector('.context-window-setting .n-select')?.textContent.includes('500K')",
+  );
+  passed.push("agy: restore draft model, effort and auto-compact threshold");
+  console.log("PASS", passed.at(-1));
   assert.deepEqual(
     errors,
     [],

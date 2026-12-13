@@ -2199,94 +2199,38 @@
                       </n-icon>
                     </button>
                   </n-dropdown>
-                  <n-select
-                    :show="showModelSelector"
-                    v-model:value="selectedModelOption"
-                    placement="top-start"
-                    @scroll="clearModelOptionPopovers"
-                    @update:show="handleModelSelectorShowChange"
-                    @mouseenter="handleComposerSelectorPointerEnter('model')"
-                    @mouseleave="handleComposerSelectorPointerLeave('model')"
-                    class="composer-select model-select"
-                    :style="modelSelectStyle"
-                    :menu-props="modelSelectMenuProps"
-                    :render-option="renderModelOption"
-                    :virtual-scroll="selectedAgent === 'pi'"
-                    size="small"
-                    :options="modelOptions"
-                    :fallback-option="modelFallbackOption"
-                  >
-                    <template v-if="hasModelSearch" #header>
-                      <div class="pi-model-search-header">
-                        <n-input
-                          ref="modelSearchInputRef"
-                          v-model:value="modelSearchQuery"
-                          @update:value="clearModelOptionPopovers"
-                          clearable
-                          :bordered="false"
-                          size="small"
-                          :placeholder="modelSearchPlaceholder"
-                          :aria-label="modelSearchPlaceholder"
-                          @focus="handleModelSearchFocus"
-                          @blur="handleModelSearchBlur"
-                          @compositionstart="handleModelSearchCompositionStart"
-                          @compositionend="handleModelSearchCompositionEnd"
-                          @keydown.esc.stop="handleModelSearchEscape"
-                        >
-                          <template #prefix>
-                            <n-icon size="15" aria-hidden="true"><SearchOutline /></n-icon>
-                          </template>
-                        </n-input>
-                        <n-button
-                          class="model-reload-button"
-                          quaternary
-                          size="tiny"
-                          :loading="modelReloading"
-                          :disabled="modelReloading"
-                          :title="t('webSession.reloadModels')"
-                          :aria-label="t('webSession.reloadModels')"
-                          :aria-busy="modelReloading"
-                          @mousedown.prevent.stop
-                          @click.stop="loadCodexRuntimeConfig(true)"
-                        >
-                          <template #icon>
-                            <n-icon size="15"><ReloadOutline /></n-icon>
-                          </template>
-                        </n-button>
-                      </div>
-                    </template>
-                    <template #action>
-                      <div class="model-select-settings" @mouseenter="clearModelOptionPopovers">
-                        <n-select
-                          v-model:value="selectedPermissionLevel"
-                          class="model-permission-select"
-                          size="small"
-                          placement="top-start"
-                          :to="false"
-                          :disabled="selectedAgent === 'pi'"
-                          :options="permissionLevelOptions"
-                          :aria-label="t('webSession.permissionLevel')"
-                          :title="t('webSession.permissionLevel')"
-                        />
-                        <n-tooltip v-if="selectedAgent === 'codex'" trigger="hover">
-                          <template #trigger>
-                            <!-- Loading blocks changes while preserving focus inside the menu. -->
-                            <n-switch
-                              v-model:value="selectedCodexFastMode"
-                              size="small"
-                              :loading="codexFastModeUpdating"
-                              :aria-disabled="codexFastModeUpdating"
-                              :aria-label="t('webSession.codexFastMode')"
-                            >
-                              <template #checked>Fast</template>
-                              <template #unchecked>Fast</template>
-                            </n-switch>
-                          </template>
-                          {{ t('webSession.codexFastModeHint') }}
-                        </n-tooltip>
-                      </div>
-                    </template>
-                  </n-select>
+                  <WebSessionModelPicker
+                    v-model:show="showModelSelector"
+                    :is-mobile="isMobile"
+                    :agent="selectedAgent"
+                    :groups="unifiedModelPickerGroups"
+                    :selected-model="selectedModel"
+                    :selected-reasoning-effort="selectedReasoningEffort"
+                    :trigger-model-label="unifiedTriggerModelLabel"
+                    :codex-models="runtimeConfig?.models ?? []"
+                    :devin-models="runtimeConfig?.devinModels ?? []"
+                    :pi-models="runtimeConfig?.piModels ?? []"
+                    :agy-models="runtimeConfig?.agyModels ?? []"
+                    :agy-default-model="runtimeConfig?.agyDefaultModel"
+                    :agy-default-effort="runtimeConfig?.agyDefaultReasoningEffort"
+                    :allow-custom-model="selectedAgent !== 'pi'"
+                    :show-reload-button="hasModelSearch"
+                    :model-reloading="modelReloading"
+                    :auth-required="runtimeAgyAuthRequired"
+                    :auth-conflict="Boolean(runtimeAgyAuthConflict)"
+                    :auth-state-resetting="agyAuthStateResetting"
+                    :codex-fast-mode="selectedCodexFastMode"
+                    :codex-fast-mode-updating="codexFastModeUpdating"
+                    :permission-level="selectedPermissionLevel"
+                    :permission-level-options="permissionLevelOptions"
+                    @select="handleUnifiedModelSelection"
+                    @open-custom-model="openCustomModelDialog"
+                    @remove-item="handleUnifiedModelItemRemove"
+                    @reload-models="loadCodexRuntimeConfig(true)"
+                    @reset-auth-state="handleResetAgyAuthState"
+                    @update:codex-fast-mode="value => (selectedCodexFastMode = value)"
+                    @update:permission-level="value => (selectedPermissionLevel = value)"
+                  />
                   <n-popover
                     v-if="isDevinFusionModel"
                     trigger="click"
@@ -2381,26 +2325,9 @@
                     class="composer-select claude-runtime-select"
                     size="small"
                     :menu-props="claudeRuntimeSelectMenuProps"
-                    :render-option="renderModelOption"
-                    :options="claudeRuntimeOptions"
-                  />
-                  <n-select
-                    v-if="
-                      (selectedAgent === 'codex' ||
-                        selectedAgent === 'pi' ||
-                        selectedAgent === 'devin' ||
-                        (selectedAgent === 'agy' && agyReasoningEffortAdjustable)) &&
-                      !isDevinFusionModel
-                    "
-                    :show="isMobile ? undefined : showReasoningSelector"
-                    v-model:value="selectedReasoningEffort"
-                    @update:show="handleReasoningSelectorShowChange"
-                    @mouseenter="handleComposerSelectorPointerEnter('reasoning')"
-                    @mouseleave="handleComposerSelectorPointerLeave('reasoning')"
-                    class="composer-select reasoning-select"
-                    size="small"
-                    :menu-props="reasoningSelectMenuProps"
-                    :options="reasoningEffortOptions"
+                    :render-label="renderClaudeRuntimeLabel"
+                    :render-tag="renderClaudeRuntimeTag"
+                    :options="CLAUDE_RUNTIME_OPTIONS"
                   />
                   <div class="composer-mode-row">
                     <n-button-group class="composer-mode-switch">
@@ -3577,7 +3504,7 @@
 </template>
 
 <script setup lang="ts">
-import { normalizeSessionContextWindow } from '@/constants/webSessionDefaults';
+import { normalizeSessionContextWindow, WEB_SESSION_REASONING_EFFORTS } from '@/constants/webSessionDefaults';
 import WebSessionContextWindowSelect from './WebSessionContextWindowSelect.vue';
 import {
   contextWindowPending,
@@ -3587,7 +3514,6 @@ import {
   type Component,
   type ComputedRef,
   type CSSProperties,
-  type VNode,
   computed,
   h,
   nextTick,
@@ -3619,6 +3545,8 @@ import {
   type DialogReactive,
   type DropdownOption,
   type NotificationReactive,
+  type SelectRenderLabel,
+  type SelectRenderTag,
 } from 'naive-ui';
 import {
   createAgyAuthConflictPromptTracker,
@@ -3647,7 +3575,6 @@ import {
   PaperPlaneOutline,
   RefreshCircleOutline,
   RefreshOutline,
-  ReloadOutline,
   SettingsOutline,
   SearchOutline,
   ServerOutline,
@@ -3797,47 +3724,37 @@ import {
   CLAUDE_MODEL_OPTIONS,
   resolveCCRModelOptions,
   DEVIN_MODEL_OPTIONS,
-  CUSTOM_MODEL_VALUE,
   defaultModelForAgent as resolveDefaultModelForAgent,
   defaultPermissionLevelForAgent as resolveDefaultPermissionLevelForAgent,
   defaultReasoningEffortForAgent as resolveDefaultReasoningEffortForAgent,
-  filterPiModelOptionGroups,
   parseDevinCostSummary,
   rememberCustomModel,
   rememberPiFrequentModel,
   removeCustomModel,
   resolveCodexModelMenuOptions,
   resolveCodexModelOption,
-  resolveCodexReasoningEfforts,
   resolveAgyModelOptions,
-  resolveAgyReasoningEfforts,
   resolveDevinModelOptions,
-  resolveDevinModelForReasoning,
-  resolveDevinModelOptionGroups,
-  duplicateDevinModelOptionValue,
-  normalizeDevinModelOptionValue,
-  resolveDevinSpecialModelOptions,
   resolveDevinFusionModel,
   resolveDevinFusionModelConfigs,
-  resolveDevinReasoningEfforts,
-  resolveDevinSelectedReasoningEffort,
-  filterDevinModelOptionGroups,
   resolveCustomModelOptions,
   resolveDefaultClaudeRuntime,
-  shouldSuppressPiModelMenuClose,
-  resolvePiModelOptionGroups,
   resolvePiModelOptions,
   resolvePiPrimaryModelOptions,
   resolvePiReasoningEfforts,
   type WebSessionClaudeRuntimeOption,
-  type WebSessionModelOptionGroup,
 } from '@/components/web-session/webSessionModelOptions';
+import { buildModelPickerGroups } from './webSessionModelGroups';
+import { rememberCodexModelSelection } from '@/components/web-session/webSessionCodexModelPicker';
+import WebSessionModelPicker from '@/components/web-session/WebSessionModelPicker.vue';
 import {
-  codexModelSelectionValue,
-  parseCodexModelSelection,
-  rememberCodexModelSelection,
-  resolveCodexModelOptionGroups,
-} from '@/components/web-session/webSessionCodexModelPicker';
+  resolveUnifiedEffortForModel,
+  type UnifiedPickerEffortContext,
+} from '@/components/web-session/webSessionModelPicker';
+import {
+  resolveAgyDefaultSelection,
+  resolveAgyEffortForModel,
+} from '@/components/web-session/webSessionAgyModelPicker';
 import {
   buildTimelineRawModeKey,
   pruneActiveTimelineRawBlockKey,
@@ -8209,7 +8126,7 @@ async function toggleMobileComposerSettingsExpanded() {
   isMobileComposerSettingsExpanded.value = !isMobileComposerSettingsExpanded.value;
   if (wasCollapsed) {
     await nextTick();
-    handleModelSelectorShowChange(true);
+    showModelSelector.value = true;
   }
 }
 
@@ -9767,15 +9684,7 @@ function normalizeDraftSession(
         ? session.model.trim()
         : defaultModelForAgent(agent),
     reasoningEffort:
-      session.reasoningEffort === 'default' ||
-      session.reasoningEffort === 'none' ||
-      session.reasoningEffort === 'minimal' ||
-      session.reasoningEffort === 'low' ||
-      session.reasoningEffort === 'medium' ||
-      session.reasoningEffort === 'high' ||
-      session.reasoningEffort === 'xhigh' ||
-      session.reasoningEffort === 'max' ||
-      session.reasoningEffort === 'ultra'
+      session.reasoningEffort && WEB_SESSION_REASONING_EFFORTS.includes(session.reasoningEffort)
         ? session.reasoningEffort
         : defaultReasoningEffortForAgent(agent),
     workflowMode: session.workflowMode === 'plan' ? 'plan' : 'default',
@@ -11185,10 +11094,6 @@ const isSingleSidebarProject = computed(() => {
   return ids.size <= 1;
 });
 
-function clamp(min: number, value: number, max: number) {
-  return Math.max(min, Math.min(max, value));
-}
-
 const currentSidebarEntries = computed<WebSessionSidebarSessionEntry<CrossProjectSessionItem>[]>(
   () =>
     filteredCrossProjectSessions.value.map(item => ({
@@ -11295,19 +11200,7 @@ const agentOptions: Array<{ label: string; value: WebSessionAgent }> = [
   { label: 'Antigravity', value: 'agy' },
 ];
 const showModelSelector = ref(false);
-const showReasoningSelector = ref(false);
 const hasModelSearch = computed(() => ['codex', 'pi', 'devin', 'agy'].includes(selectedAgent.value));
-const modelSearchPlaceholder = computed(() =>
-  t(
-    selectedAgent.value === 'codex'
-      ? 'webSession.modelEffortSearchPlaceholder'
-      : 'webSession.modelSearchPlaceholder'
-  )
-);
-const modelSearchQuery = ref('');
-const modelSearchInputRef = ref<InstanceType<typeof NInput> | null>(null);
-const modelSearchFocused = ref(false);
-const modelSearchComposing = ref(false);
 const codexRecentModelValues = useStorage<string[]>(
   'codekanban-web-session-codex-recent-models',
   []
@@ -11322,61 +11215,8 @@ const customModelValuesByAgent = useStorage<Partial<Record<WebSessionCustomModel
   'codekanban-web-session-custom-models',
   {}
 );
-type ComposerHoverSelector = 'model' | 'reasoning';
-const COMPOSER_SELECTOR_HOVER_CLOSE_DELAY = 360;
-const composerSelectorHoverCloseTimers: Record<ComposerHoverSelector, number | null> = {
-  model: null,
-  reasoning: null,
-};
-const MODEL_SELECT_MIN_WIDTH = 66;
-const MODEL_SELECT_MAX_WIDTH = 176;
-const MODEL_SELECT_BASE_WIDTH = 48;
-const MODEL_SELECT_CHAR_WIDTH = 7;
-const modelMenuHovered = ref(false);
-const modelOptionPopoverValues = ref<Set<string>>(new Set());
-const modelSelectMenuProps = computed(() => {
-  const piCatalogOpen = hasModelSearch.value;
-  return {
-    class: piCatalogOpen
-      ? 'web-session-model-select-menu is-pi-model-catalog'
-      : 'web-session-model-select-menu',
-    style: piCatalogOpen
-      ? { width: 'min(280px, calc(100vw - 64px))', maxWidth: 'calc(100vw - 64px)' }
-      : { minWidth: '132px', maxWidth: '180px' },
-    onMouseenter: () => {
-      modelMenuHovered.value = true;
-      handleComposerSelectorPointerEnter('model');
-    },
-    onMouseleave: () => {
-      modelMenuHovered.value = false;
-      handleComposerSelectorPointerLeave('model');
-    },
-  };
-});
-
-function clearModelOptionPopovers() {
-  modelOptionPopoverValues.value = new Set();
-}
-
-function handleModelOptionPopoverShow(value: string, show: boolean) {
-  const next = new Set(modelOptionPopoverValues.value);
-  if (show && showModelSelector.value) {
-    next.clear();
-    next.add(value);
-    clearComposerSelectorHoverCloseTimer('model');
-  } else {
-    next.delete(value);
-  }
-  modelOptionPopoverValues.value = next;
-  if (!show && next.size === 0 && !modelMenuHovered.value && showModelSelector.value) {
-    handleModelSelectorShowChange(false);
-  }
-}
-const reasoningSelectMenuProps = {
-  class: 'web-session-reasoning-select-menu',
-  onMouseenter: () => handleComposerSelectorPointerEnter('reasoning'),
-  onMouseleave: () => handleComposerSelectorPointerLeave('reasoning'),
-};
+const renderClaudeRuntimeLabel: SelectRenderLabel = option => String(option.menuLabel ?? option.label);
+const renderClaudeRuntimeTag: SelectRenderTag = ({ option }) => String(option.label);
 const claudeRuntimeSelectMenuProps = {
   class: 'web-session-claude-runtime-select-menu',
   style: { minWidth: '172px' },
@@ -11491,250 +11331,6 @@ function handlePiProjectTrusted(status: ProjectAgentTrustStatus) {
   pendingPiAgentSelection.value = false;
 }
 
-function getKnownModelLabel(value?: string | null) {
-  const normalizedModel = String(value || '').trim();
-  if (!normalizedModel) {
-    return '';
-  }
-  return (
-    [
-      ...CLAUDE_MODEL_OPTIONS,
-      ...resolveCCRModelOptions(runtimeConfig.value?.ccrModels ?? []),
-      ...codexModelMenuOptions.value.primary,
-      ...codexModelMenuOptions.value.additional,
-      ...resolveDevinModelOptions(runtimeConfig.value?.devinModels ?? []),
-      ...resolveAgyModelOptions(runtimeConfig.value?.agyModels ?? []),
-      ...resolvePiModelOptions(runtimeConfig.value?.piModels ?? []),
-    ].find(option => option.value === normalizedModel)?.label ??
-    resolveCodexModelOption(normalizedModel).label
-  );
-}
-
-function modelFallbackOption(value: string | number) {
-  return { value, label: getKnownModelLabel(String(value)) };
-}
-
-function renderModelOption(info: {
-  node: VNode;
-  option: {
-    type?: unknown;
-    label?: unknown;
-    value?: unknown;
-    menuLabel?: unknown;
-    accentLabel?: unknown;
-    description?: unknown;
-    removable?: unknown;
-    badges?: unknown;
-    inputPrice?: unknown;
-    detail?: {
-      title?: string;
-      description?: string;
-      cost?: string;
-      contextTokens?: number;
-      outputTokens?: number;
-      efforts?: WebSessionReasoningEffort[];
-    };
-  };
-  selected: boolean;
-}) {
-  if (info.option.type === 'group') {
-    return info.node;
-  }
-  const description = String(info.option.description || '');
-  const menuLabel = String(info.option.menuLabel ?? info.option.label ?? '');
-  const accentLabel = String(info.option.accentLabel || '').trim();
-  const inputPrice = String(info.option.inputPrice || '').trim();
-  const removable = info.option.removable === true;
-  const badgeLabels: Record<string, string> = {
-    new: 'New',
-    promo: 'Promotion',
-    beta: 'Beta',
-  };
-  const badges = Array.isArray(info.option.badges)
-    ? info.option.badges.map(badge => String(badge)).filter(badge => badge in badgeLabels)
-    : [];
-  const optionNode = h(
-    'div',
-    {
-      ...info.node.props,
-      ...(removable ? { 'data-model-recent': 'true' } : {}),
-    },
-    [
-      h('div', { class: 'n-base-select-option__content' }, [
-        accentLabel
-          ? h('span', [menuLabel, h('span', { class: 'model-option-accent' }, accentLabel)])
-          : h('span', menuLabel),
-        ...badges.map(badge =>
-          h('span', { class: `model-option-badge is-${badge}` }, badgeLabels[badge])
-        ),
-        description.toLowerCase() === 'free'
-          ? h('span', { class: 'model-option-description is-free' }, description)
-          : null,
-      ]),
-      description.toLowerCase() !== 'free' && inputPrice
-        ? h('span', { class: 'model-option-price' }, inputPrice)
-        : null,
-      removable
-        ? h(
-            'button',
-            {
-              type: 'button',
-              class: 'model-option-remove',
-              'aria-label': t('webSession.removeRecentModel'),
-              'data-model-recent': 'true',
-              onClick: (event: MouseEvent) => {
-                event.stopPropagation();
-                event.preventDefault();
-                removeRecentModel(String(info.option.value ?? ''));
-              },
-              onMousedown: (event: MouseEvent) => {
-                event.stopPropagation();
-                event.preventDefault();
-              },
-            },
-            '✕'
-          )
-        : null,
-      info.selected
-        ? h(
-            'div',
-            {
-              class: 'n-base-select-option__check',
-            },
-            '✓'
-          )
-        : null,
-    ]
-  );
-  const detail = info.option.detail;
-  if (!detail || isMobile.value) {
-    return optionNode;
-  }
-  const costLabel =
-    detail.cost && ['free', 'promotion'].includes(detail.cost.toLowerCase())
-      ? detail.cost[0].toUpperCase() + detail.cost.slice(1).toLowerCase()
-      : detail.cost;
-  const metaParts = [
-    costLabel,
-    detail.contextTokens
-      ? t('webSession.modelDetailContext', {
-          count: formatWebSessionTokenCount(detail.contextTokens),
-        })
-      : '',
-    detail.outputTokens
-      ? t('webSession.modelDetailOutput', {
-          count: formatWebSessionTokenCount(detail.outputTokens),
-        })
-      : '',
-  ].filter(Boolean);
-  if (detail.efforts?.length) {
-    metaParts.push(
-      t('webSession.modelDetailEfforts', {
-        list: detail.efforts.map(effort => reasoningEffortLabel(effort)).join(' / '),
-      })
-    );
-  }
-  return h(
-    NPopover,
-    {
-      key: String(info.option.value ?? ''),
-      show:
-        showModelSelector.value &&
-        modelOptionPopoverValues.value.has(String(info.option.value ?? '')),
-      trigger: 'hover',
-      placement: 'right-start',
-      showArrow: false,
-      animated: false,
-      style: { maxWidth: 'calc(100vw - 24px)' },
-      delay: 0,
-      duration: 100,
-      keepAliveOnHover: true,
-      'onUpdate:show': (show: boolean) =>
-        handleModelOptionPopoverShow(String(info.option.value ?? ''), show),
-    },
-    {
-      trigger: () => optionNode,
-      default: () =>
-        h('div', { class: 'model-option-detail' }, [
-          detail.title ? h('div', { class: 'model-option-detail-title' }, detail.title) : null,
-          detail.description
-            ? h('div', { class: 'model-option-detail-description' }, detail.description)
-            : null,
-          metaParts.length
-            ? h('div', { class: 'model-option-detail-meta' }, metaParts.join(' · '))
-            : null,
-        ]),
-    }
-  );
-}
-
-function withCurrentModelOption(
-  options: Array<{ label: string; value: string }>,
-  currentModel?: string | null
-) {
-  const normalizedModel = String(currentModel || '').trim();
-  if (!normalizedModel) {
-    return options;
-  }
-  if (options.some(option => option.value === normalizedModel)) {
-    return options;
-  }
-  return [
-    ...options,
-    {
-      label: getKnownModelLabel(normalizedModel),
-      value: normalizedModel,
-    },
-  ];
-}
-
-function withCurrentPiModelOption(
-  groups: WebSessionModelOptionGroup[],
-  currentModel?: string | null
-): WebSessionModelOptionGroup[] {
-  const normalizedModel = String(currentModel || '').trim();
-  if (
-    !normalizedModel ||
-    groups.some(group => group.children.some(option => option.value === normalizedModel))
-  ) {
-    return groups;
-  }
-  const separator = normalizedModel.indexOf('/');
-  const provider = separator > 0 ? normalizedModel.slice(0, separator) : t('common.current');
-  const currentOption = {
-    label: getKnownModelLabel(normalizedModel),
-    value: normalizedModel,
-  };
-  const matchingGroup = groups.find(group => group.label === provider);
-  if (!matchingGroup) {
-    return [
-      ...groups,
-      {
-        type: 'group',
-        key: `pi-provider-current-${provider}`,
-        label: provider,
-        children: [currentOption],
-      },
-    ];
-  }
-  return groups.map(group =>
-    group === matchingGroup ? { ...group, children: [...group.children, currentOption] } : group
-  );
-}
-
-function getModelLabelVisualLength(label: string) {
-  return Array.from(label).reduce(
-    (total, char) => (/[\u4e00-\u9fff]/.test(char) ? total + 2 : total + 1),
-    0
-  );
-}
-
-function resolveModelSelectWidth(label: string) {
-  const visualLength = Math.max(1, getModelLabelVisualLength(label.trim()));
-  const width = Math.round(MODEL_SELECT_BASE_WIDTH + visualLength * MODEL_SELECT_CHAR_WIDTH);
-  return clamp(MODEL_SELECT_MIN_WIDTH, width, MODEL_SELECT_MAX_WIDTH);
-}
-
 function configuredDefaultModelFor(agent: WebSessionAgent) {
   switch (agent) {
     case 'claude':
@@ -11769,11 +11365,26 @@ function defaultClaudeRuntimeForSession(): WebSessionClaudeRuntimeOption {
   return resolveDefaultClaudeRuntime(developerConfig.value.webSessionClaudeDefaultRuntime);
 }
 
-function effectiveComposerClaudeRuntime(): WebSessionClaudeRuntimeOption {
-  if (currentSession.value?.agent === 'claude') {
-    return currentSession.value.claudeRuntime === 'ccr' ? 'ccr' : 'claude';
-  }
-  return draftClaudeRuntime.value;
+function resolveLiveAgyDefaultSelection() {
+  return resolveAgyDefaultSelection({
+    models: runtimeConfig.value?.agyModels ?? [],
+    runtimeDefaultModel: runtimeConfig.value?.agyDefaultModel,
+    runtimeDefaultEffort: runtimeConfig.value?.agyDefaultReasoningEffort,
+    configuredModel: configuredDefaultModelFor('agy'),
+    configuredEffort: configuredDefaultReasoningEffortFor('agy'),
+  });
+}
+
+function unifiedEffortContextFor(agent: WebSessionAgent): UnifiedPickerEffortContext {
+  return {
+    agent,
+    codexModels: runtimeConfig.value?.models ?? [],
+    devinModels: runtimeConfig.value?.devinModels ?? [],
+    piModels: runtimeConfig.value?.piModels ?? [],
+    agyModels: runtimeConfig.value?.agyModels ?? [],
+    agyDefaultModel: runtimeConfig.value?.agyDefaultModel,
+    agyDefaultEffort: runtimeConfig.value?.agyDefaultReasoningEffort,
+  };
 }
 
 function defaultContextWindowForAgent(agent: WebSessionAgent) {
@@ -11784,10 +11395,24 @@ function defaultContextWindowForAgent(agent: WebSessionAgent) {
 }
 
 function defaultModelForAgent(agent: WebSessionAgent) {
-  return resolveDefaultModelForAgent(agent, configuredDefaultModelFor(agent));
+  if (agent === 'agy') {
+    return resolveLiveAgyDefaultSelection().model;
+  }
+  const configured = resolveDefaultModelForAgent(agent, configuredDefaultModelFor(agent));
+  if (agent === 'pi' && !configured) {
+    return (
+      piPrimaryModelOptions.value[0]?.value ||
+      resolvePiModelOptions(runtimeConfig.value?.piModels ?? [])[0]?.value ||
+      ''
+    );
+  }
+  return configured;
 }
 
 function defaultReasoningEffortForAgent(agent: WebSessionAgent): WebSessionReasoningEffort {
+  if (agent === 'agy') {
+    return resolveLiveAgyDefaultSelection().reasoningEffort;
+  }
   return resolveDefaultReasoningEffortForAgent(agent, configuredDefaultReasoningEffortFor(agent));
 }
 
@@ -11804,129 +11429,15 @@ function defaultPermissionLevelForAgent(agent: WebSessionAgent): 'default' | 'el
   return resolveDefaultPermissionLevelForAgent(agent, configuredDefaultPermissionLevelFor(agent));
 }
 
-function reasoningEffortLabel(effort: WebSessionReasoningEffort) {
-  switch (effort) {
-    case 'default':
-      return t('common.default');
-    case 'none':
-      return 'Off';
-    case 'minimal':
-      return 'Minimal';
-    case 'low':
-      return 'Low';
-    case 'medium':
-      return 'Mid';
-    case 'high':
-      return 'High';
-    case 'xhigh':
-      return 'Xhigh';
-    case 'max':
-      return 'Max';
-    case 'ultra':
-      return 'Ultra';
-  }
-}
-
-function supportedCodexReasoningEfforts(model: string) {
-  return resolveCodexReasoningEfforts(model, codexRuntimeConfig.value?.models ?? []);
-}
-
 function reasoningEffortForModel(
   model: string,
   currentEffort: WebSessionReasoningEffort
 ): WebSessionReasoningEffort {
-  if (selectedAgent.value === 'devin') {
-    return resolveDevinSelectedReasoningEffort(
-      runtimeConfig.value?.devinModels ?? [],
-      model,
-      currentEffort
-    );
-  }
-  if (selectedAgent.value === 'agy') {
-    const supported = resolveAgyReasoningEfforts(runtimeConfig.value?.agyModels ?? [], model);
-    return supported.includes(currentEffort) ? currentEffort : 'default';
-  }
-  const supported = supportedCodexReasoningEfforts(model);
-  if (!supported || currentEffort === 'default' || supported.includes(currentEffort)) {
-    return currentEffort;
-  }
-  return 'default';
-}
-
-function withCurrentReasoningEffortOption(
-  options: Array<{ label: string; value: string }>,
-  currentEffort?: string | null
-) {
-  const normalizedEffort = String(currentEffort || '')
-    .trim()
-    .toLowerCase();
-  if (!normalizedEffort) {
-    return options;
-  }
-  if (options.some(option => option.value === normalizedEffort)) {
-    return options;
-  }
-  return [
-    ...options,
-    {
-      label: `${normalizedEffort} (Current)`,
-      value: normalizedEffort,
-    },
-  ];
-}
-
-function modelMenuInteractionState() {
-  return {
-    catalogOpen: hasModelSearch.value,
-    searchFocused: modelSearchFocused.value,
-    searchComposing: modelSearchComposing.value,
-  };
-}
-
-function resetModelSearchInteraction() {
-  modelSearchFocused.value = false;
-  modelSearchComposing.value = false;
-}
-
-function refocusModelSearch() {
-  if (hasModelSearch.value && showModelSelector.value) {
-    nextTick(() => {
-      if (hasModelSearch.value && showModelSelector.value) {
-        modelSearchInputRef.value?.focus();
-      }
-    });
-  }
-}
-
-function handleModelSearchFocus() {
-  modelSearchFocused.value = true;
-  clearComposerSelectorHoverCloseTimer('model');
-}
-
-function handleModelSearchBlur() {
-  // Some IMEs never send compositionend after blur. Always release the close guard.
-  resetModelSearchInteraction();
-  if (showModelSelector.value && !modelMenuHovered.value) {
-    handleComposerSelectorPointerLeave('model');
-  }
-}
-
-function handleModelSearchCompositionStart() {
-  modelSearchFocused.value = true;
-  modelSearchComposing.value = true;
-  clearComposerSelectorHoverCloseTimer('model');
-}
-
-function handleModelSearchCompositionEnd() {
-  modelSearchComposing.value = false;
-  // A delayed compositionend must not pull focus back after the user has left.
-}
-
-function handleModelSearchEscape(event: KeyboardEvent) {
-  if (event.isComposing || modelSearchComposing.value) {
-    return;
-  }
-  handleModelSelectorShowChange(false);
+  return resolveUnifiedEffortForModel(
+    unifiedEffortContextFor(selectedAgent.value),
+    model,
+    currentEffort
+  );
 }
 
 function removeRecentModel(model: string) {
@@ -11934,160 +11445,13 @@ function removeRecentModel(model: string) {
   if (!value) {
     return;
   }
-  const recentModels =
-    selectedAgent.value === 'codex'
-      ? codexRecentModelValues
-      : selectedAgent.value === 'pi'
-        ? piFrequentModelValues
-        : devinFrequentModelValues;
+  const recentModels = recentModelValues(selectedAgent.value);
+  if (!recentModels) return;
   recentModels.value = recentModels.value.filter(item => item !== value);
-  clearModelOptionPopovers();
 }
 
-function scrollModelMenuToRecent() {
-  const menu = document.querySelector<HTMLElement>(
-    '.web-session-model-select-menu.is-pi-model-catalog'
-  );
-  if (!menu) {
-    return;
-  }
-  const pending = menu.querySelector<HTMLElement>('.n-base-select-option--pending');
-  if (pending) {
-    pending.scrollIntoView({ block: 'nearest' });
-    return;
-  }
-  const target = menu.querySelector<HTMLElement>('.n-base-select-option[data-model-recent="true"]');
-  if (target) {
-    target.scrollIntoView({ block: 'nearest' });
-    return;
-  }
-  const scroller = menu.querySelector<HTMLElement>('.n-scrollbar-container');
-  if (scroller) {
-    scroller.scrollTop = 0;
-  }
-}
-
-function closeModelSelector() {
-  clearComposerSelectorHoverCloseTimer('model');
-  resetModelSearchInteraction();
-  modelSearchQuery.value = '';
-  clearModelOptionPopovers();
-  showModelSelector.value = false;
-  modelMenuHovered.value = false;
-}
-
-function handleModelSelectorShowChange(show: boolean) {
-  if (
-    show === showModelSelector.value ||
-    (!show && shouldSuppressPiModelMenuClose('show-change', modelMenuInteractionState()))
-  ) {
-    return;
-  }
-  if (!show) {
-    closeModelSelector();
-    return;
-  }
-  resetModelSearchInteraction();
-  modelSearchQuery.value = '';
-  clearModelOptionPopovers();
-  showModelSelector.value = true;
-  if (hasModelSearch.value) {
-    nextTick(() => window.setTimeout(scrollModelMenuToRecent, 40));
-  }
-  refocusModelSearch();
-}
-
-function handleReasoningSelectorShowChange(show: boolean) {
-  if (!isMobile.value) {
-    showReasoningSelector.value = show;
-  }
-}
-
-function clearComposerSelectorHoverCloseTimer(selector: ComposerHoverSelector) {
-  const timer = composerSelectorHoverCloseTimers[selector];
-  if (timer !== null) {
-    window.clearTimeout(timer);
-    composerSelectorHoverCloseTimers[selector] = null;
-  }
-}
-
-function setComposerSelectorShow(selector: ComposerHoverSelector, show: boolean) {
-  if (selector === 'model') {
-    handleModelSelectorShowChange(show);
-    return;
-  }
-  showReasoningSelector.value = show;
-}
-
-function handleComposerSelectorPointerEnter(selector: ComposerHoverSelector) {
-  if (isMobile.value) {
-    return;
-  }
-  clearComposerSelectorHoverCloseTimer(selector);
-  setComposerSelectorShow(selector, true);
-}
-
-function handleComposerSelectorPointerLeave(selector: ComposerHoverSelector) {
-  if (isMobile.value) {
-    return;
-  }
-  clearComposerSelectorHoverCloseTimer(selector);
-  if (selector === 'model' && modelOptionPopoverValues.value.size > 0) {
-    return;
-  }
-  if (
-    selector === 'model' &&
-    shouldSuppressPiModelMenuClose('pointer-leave', modelMenuInteractionState())
-  ) {
-    return;
-  }
-  composerSelectorHoverCloseTimers[selector] = window.setTimeout(() => {
-    composerSelectorHoverCloseTimers[selector] = null;
-    if (selector === 'model' && modelOptionPopoverValues.value.size > 0) {
-      return;
-    }
-    setComposerSelectorShow(selector, false);
-  }, COMPOSER_SELECTOR_HOVER_CLOSE_DELAY);
-}
-
-const selectedModelDisplayLabel = computed(() => getKnownModelLabel(selectedModel.value));
-const modelSelectStyle = computed<CSSProperties>(() => ({
-  width: isMobile.value ? '100%' : `${resolveModelSelectWidth(selectedModelDisplayLabel.value)}px`,
-}));
-const claudeRuntimeOptions = computed(() =>
-  CLAUDE_RUNTIME_OPTIONS.map(option => ({
-    ...option,
-    label: option.label,
-  }))
-);
-
-const piModelOptionGroups = computed(() =>
-  resolvePiModelOptionGroups(
-    runtimeConfig.value?.piModels ?? [],
-    piFrequentModelValues.value,
-    t('webSession.recentlyUsedModels')
-  )
-);
-const filteredPiModelOptionGroups = computed(() =>
-  filterPiModelOptionGroups(piModelOptionGroups.value, modelSearchQuery.value)
-);
 const piPrimaryModelOptions = computed(() =>
   resolvePiPrimaryModelOptions(runtimeConfig.value?.piModels ?? [], piFrequentModelValues.value)
-);
-const devinModelOptionGroups = computed(() =>
-  resolveDevinModelOptionGroups(
-    runtimeConfig.value?.devinModels ?? [],
-    devinFrequentModelValues.value,
-    selectedModel.value,
-    {
-      recent: t('webSession.recentlyUsedModels'),
-      recommended: t('webSession.recommendedModels'),
-      all: t('webSession.allModels'),
-    }
-  )
-);
-const devinSpecialModelOptions = computed(() =>
-  resolveDevinSpecialModelOptions(runtimeConfig.value?.devinModels ?? [], selectedModel.value)
 );
 const fusionModelConfigs = computed(() =>
   resolveDevinFusionModelConfigs(runtimeConfig.value?.devinModels ?? [])
@@ -12158,13 +11522,14 @@ function applyFusionSelection(
 ) {
   const current = fusionSelectedConfig.value;
   if (!current) return;
-  selectedModel.value = resolveDevinFusionModel(fusionModelConfigs.value, {
+  const model = resolveDevinFusionModel(fusionModelConfigs.value, {
     lead: patch.lead ?? current.lead,
     effort: patch.effort ?? current.effort,
     sidekick: patch.sidekick ?? current.sidekick,
     sidekickEffort: patch.sidekickEffort ?? current.sidekickEffort,
     fast: patch.fast ?? current.fast,
   });
+  if (model) void handleUnifiedModelSelection({ model, reasoningEffort: 'default' });
 }
 const fusionLead = computed({
   get: () => fusionSelectedConfig.value?.lead ?? '',
@@ -12186,9 +11551,6 @@ const fusionFast = computed({
   get: () => fusionSelectedConfig.value?.fast ?? false,
   set: value => applyFusionSelection({ fast: value }),
 });
-const filteredDevinModelOptionGroups = computed(() =>
-  filterDevinModelOptionGroups(devinModelOptionGroups.value, modelSearchQuery.value)
-);
 
 function customModelsForAgent(agent: WebSessionCustomModelAgent) {
   const values = customModelValuesByAgent.value[agent];
@@ -12199,34 +11561,22 @@ function setCustomModelsForAgent(agent: WebSessionCustomModelAgent, values: stri
   customModelValuesByAgent.value = { ...customModelValuesByAgent.value, [agent]: values };
 }
 
-function builtinModelValuesForAgent(agent: WebSessionAgent) {
-  if (agent === 'claude') {
-    const values = CLAUDE_MODEL_OPTIONS.map(option => option.value);
-    if (effectiveComposerClaudeRuntime() === 'ccr') {
-      return [
-        ...resolveCCRModelOptions(runtimeConfig.value?.ccrModels ?? []).map(option => option.value),
-        ...values,
-      ];
-    }
-    return values;
+function builtinModelOptionsForAgent(agent: WebSessionAgent) {
+  const catalog = runtimeConfig.value;
+  switch (agent) {
+    case 'claude':
+      return selectedClaudeRuntime.value === 'ccr'
+        ? [...resolveCCRModelOptions(catalog?.ccrModels), ...CLAUDE_MODEL_OPTIONS]
+        : CLAUDE_MODEL_OPTIONS;
+    case 'codex':
+      return [...codexModelMenuOptions.value.primary, ...codexModelMenuOptions.value.additional];
+    case 'devin':
+      return [...resolveDevinModelOptions(catalog?.devinModels), ...DEVIN_MODEL_OPTIONS];
+    case 'agy':
+      return resolveAgyModelOptions(catalog?.agyModels);
+    case 'pi':
+      return resolvePiModelOptions(catalog?.piModels ?? []);
   }
-  if (agent === 'codex') {
-    return [...codexModelMenuOptions.value.primary, ...codexModelMenuOptions.value.additional].map(
-      option => option.value
-    );
-  }
-  if (agent === 'devin') {
-    return [
-      ...DEVIN_MODEL_OPTIONS.map(option => option.value),
-      ...resolveDevinModelOptions(runtimeConfig.value?.devinModels ?? []).map(
-        option => option.value
-      ),
-    ];
-  }
-  if (agent === 'agy') {
-    return (runtimeConfig.value?.agyModels ?? []).map(model => model.model);
-  }
-  return resolvePiModelOptions(runtimeConfig.value?.piModels ?? []).map(option => option.value);
 }
 
 function recordUsedModel(
@@ -12253,170 +11603,17 @@ function recordUsedModel(
 
 function rememberCustomModelForAgent(agent: WebSessionCustomModelAgent, model: string) {
   const normalizedModel = model.trim();
-  if (!normalizedModel || builtinModelValuesForAgent(agent).includes(normalizedModel)) {
+  if (!normalizedModel || builtinModelOptionsForAgent(agent).some(option => option.value === normalizedModel)) {
     return;
   }
   setCustomModelsForAgent(agent, rememberCustomModel(customModelsForAgent(agent), normalizedModel));
 }
 
-const customModelOptions = computed(() => {
-  const agent = selectedAgent.value;
-  if (agent === 'pi') {
-    return [];
-  }
-  return resolveCustomModelOptions(customModelsForAgent(agent), builtinModelValuesForAgent(agent));
-});
-
-const modelOptions = computed(() => {
-  // Session summaries change during streaming. Depend on the model value so
-  // unchanged options do not make NSelect scroll back to the selected model.
-  const activeModel = selectedModel.value;
-  if (selectedAgent.value === 'claude') {
-    const ccrOptions =
-      effectiveComposerClaudeRuntime() === 'ccr'
-        ? resolveCCRModelOptions(runtimeConfig.value?.ccrModels ?? [])
-        : [];
-    const builtinOptions = ccrOptions.length > 0 ? ccrOptions : [...CLAUDE_MODEL_OPTIONS];
-    return [
-      ...withCurrentModelOption([...builtinOptions, ...customModelOptions.value], activeModel),
-      { label: t('webSession.customModel'), value: CUSTOM_MODEL_VALUE },
-    ];
-  }
-  if (selectedAgent.value === 'devin') {
-    const dynamicOptions = resolveDevinModelOptions(runtimeConfig.value?.devinModels ?? []);
-    if (dynamicOptions.length > 0) {
-      const groups = filteredDevinModelOptionGroups.value;
-      const recentValues = new Set(
-        groups.find(group => group.key === 'devin-recent')?.children.map(option => option.value) ??
-          []
-      );
-      const specialOptions = devinSpecialModelOptions.value
-        .filter(option =>
-          modelSearchQuery.value.trim()
-            ? [option.label, option.value, option.description, option.modelDescription]
-                .filter(Boolean)
-                .join(' ')
-                .toLowerCase()
-                .includes(modelSearchQuery.value.trim().toLowerCase())
-            : true
-        )
-        .map(option =>
-          recentValues.has(option.value)
-            ? { ...option, value: duplicateDevinModelOptionValue(option.value) }
-            : option
-        );
-      return [...specialOptions, ...groups];
-    }
-    return [
-      ...withCurrentModelOption(
-        [
-          ...(dynamicOptions.length ? dynamicOptions : DEVIN_MODEL_OPTIONS),
-          ...customModelOptions.value,
-        ],
-        activeModel
-      ),
-      { label: t('webSession.customModel'), value: CUSTOM_MODEL_VALUE },
-    ];
-  }
-  if (selectedAgent.value === 'pi') {
-    return modelSearchQuery.value.trim()
-      ? filteredPiModelOptionGroups.value
-      : withCurrentPiModelOption(filteredPiModelOptionGroups.value, activeModel);
-  }
-  if (selectedAgent.value === 'agy') {
-    const options = [
-      ...resolveAgyModelOptions(runtimeConfig.value?.agyModels ?? []),
-      ...customModelOptions.value,
-    ];
-    const query = modelSearchQuery.value.trim().toLowerCase();
-    const matches = query
-      ? options.filter(option =>
-          [option.label, option.value, option.modelDescription]
-            .join(' ')
-            .toLowerCase()
-            .includes(query)
-        )
-      : withCurrentModelOption(options, activeModel);
-    return [
-      { label: t('common.default'), value: '' },
-      ...matches,
-      { label: t('webSession.customModel'), value: CUSTOM_MODEL_VALUE },
-    ];
-  }
-  return [
-    ...resolveCodexModelOptionGroups({
-      models: runtimeConfig.value?.models ?? [],
-      customModels: customModelsForAgent('codex'),
-      recentValues: codexRecentModelValues.value,
-      currentModel: activeModel,
-      query: modelSearchQuery.value,
-      labels: {
-        recent: t('webSession.recentlyUsedModels'),
-        all: t('webSession.allModels'),
-      },
-      effortLabel: reasoningEffortLabel,
-    }),
-    { label: t('webSession.customModel'), value: CUSTOM_MODEL_VALUE },
-  ];
-});
-
-const agyReasoningEffortAdjustable = computed(
-  () =>
-    runtimeConfig.value?.agyModels?.find(model => model.model === selectedModel.value)
-      ?.effortAdjustable !== false
-);
-
-const reasoningEffortOptions = computed(() => {
-  if (selectedAgent.value === 'pi') {
-    const values = resolvePiReasoningEfforts(
-      runtimeConfig.value?.piModels ?? [],
-      selectedModel.value
-    );
-    return values.map(value => ({ label: reasoningEffortLabel(value), value }));
-  }
-  if (selectedAgent.value === 'devin') {
-    return resolveDevinReasoningEfforts(
-      runtimeConfig.value?.devinModels ?? [],
-      selectedModel.value
-    ).map(value => ({ label: reasoningEffortLabel(value), value }));
-  }
-  if (selectedAgent.value === 'agy') {
-    return resolveAgyReasoningEfforts(
-      runtimeConfig.value?.agyModels ?? [],
-      selectedModel.value
-    ).map(value => ({ label: reasoningEffortLabel(value), value }));
-  }
-  const supported =
-    selectedAgent.value === 'codex' ? supportedCodexReasoningEfforts(selectedModel.value) : null;
-  if (supported) {
-    return ['default', ...supported].map(value => ({
-      label: reasoningEffortLabel(value as WebSessionReasoningEffort),
-      value,
-    }));
-  }
-  const options: Array<{ label: string; value: WebSessionReasoningEffort }> = [
-    'default',
-    'none',
-    'low',
-    'medium',
-    'high',
-    'xhigh',
-  ].map(value => ({
-    label: reasoningEffortLabel(value as WebSessionReasoningEffort),
-    value: value as WebSessionReasoningEffort,
-  }));
-  const activeEffort = currentSession.value?.reasoningEffort ?? draftReasoningEffort.value;
-  return withCurrentReasoningEffortOption(options, activeEffort);
-});
-
 const selectedAgent = computed({
   get: () => currentSession.value?.agent ?? draftAgent.value,
   set: value => {
     const next = value as WebSessionAgent;
-    const firstPiModel = piPrimaryModelOptions.value[0]?.value;
-    const configuredDefault = defaultModelForAgent(next);
-    const nextModel =
-      next === 'pi' && !configuredDefault && firstPiModel ? firstPiModel : configuredDefault;
+    const nextModel = defaultModelForAgent(next);
     const nextReasoningEffort = defaultReasoningEffortForAgent(next);
     const nextPermissionLevel = defaultPermissionLevelForAgent(next);
     draftAgent.value = next;
@@ -12455,94 +11652,119 @@ const selectedAgent = computed({
   },
 });
 
-const selectedModel = computed({
-  get: () => currentSession.value?.model ?? draftModel.value,
-  set: value => {
-    const selection =
-      selectedAgent.value === 'codex' ? parseCodexModelSelection(String(value)) : null;
-    const next =
-      selection?.model ??
-      (selectedAgent.value === 'devin'
-        ? normalizeDevinModelOptionValue(String(value))
-        : String(value));
-    if (next === CUSTOM_MODEL_VALUE) {
-      openCustomModelDialog();
-      return;
-    }
-    clearModelOptionPopovers();
-    if (selectedAgent.value === 'pi') {
-      piFrequentModelValues.value = rememberPiFrequentModel(piFrequentModelValues.value, next);
-    }
-    const currentEffort = currentSession.value?.reasoningEffort ?? draftReasoningEffort.value;
-    const nextEffort =
-      selectedAgent.value === 'devin'
-        ? resolveDevinSelectedReasoningEffort(
-            runtimeConfig.value?.devinModels ?? [],
-            next,
-            'default'
-          )
-        : selectedAgent.value === 'codex' || selectedAgent.value === 'agy'
-          ? reasoningEffortForModel(next, selection?.reasoningEffort ?? currentEffort)
-          : selectedAgent.value === 'pi'
-            ? resolvePiReasoningEfforts(runtimeConfig.value?.piModels ?? [], next).includes(
-                currentEffort
-              )
-              ? currentEffort
-              : 'default'
-            : currentEffort;
-    draftModel.value = next;
-    draftReasoningEffort.value = nextEffort;
-    if (isDraftSession(currentSession.value)) {
-      updateActiveDraftSession(current => ({
-        ...current,
-        model: next,
-        reasoningEffort: nextEffort,
-        updatedAt: new Date().toISOString(),
-      }));
-      return;
-    }
-    if (currentRealSession.value) {
-      const noticeKey = getRuntimeSwitchNoticeKey();
-      const sessionID = currentRealSession.value.id;
-      void (async () => {
-        await webSessionStore.updateModel(sessionID, next);
-        if (nextEffort !== currentEffort) {
-          await webSessionStore.updateReasoningEffort(sessionID, nextEffort);
-        }
-      })()
-        .then(() => showRuntimeSwitchNotice(noticeKey))
-        .catch(error => {
-          message.error(error instanceof Error ? error.message : t('common.error'));
-        });
-    }
-  },
+const selectedModel = computed(() => currentSession.value?.model ?? draftModel.value);
+const selectedReasoningEffort = computed(
+  () => currentSession.value?.reasoningEffort ?? draftReasoningEffort.value
+);
+
+function recentModelValues(agent: WebSessionAgent) {
+  if (agent === 'codex') return codexRecentModelValues;
+  if (agent === 'pi') return piFrequentModelValues;
+  if (agent === 'devin') return devinFrequentModelValues;
+  return null;
+}
+
+const builtinModelOptions = computed(() => builtinModelOptionsForAgent(selectedAgent.value));
+const unifiedModelPickerGroups = computed(() => {
+  const agent = selectedAgent.value;
+  return buildModelPickerGroups({
+    agent,
+    activeModel: selectedModel.value,
+    catalog: runtimeConfig.value ?? {},
+    recentValues: recentModelValues(agent)?.value ?? [],
+    customOptions:
+      agent === 'pi'
+        ? []
+        : resolveCustomModelOptions(
+            customModelsForAgent(agent),
+            builtinModelOptions.value.map(option => option.value)
+          ),
+    useCCR: agent === 'claude' && selectedClaudeRuntime.value === 'ccr',
+    t,
+  });
 });
 
-// Keep wire/session model IDs separate from menu values that include reasoning effort.
-const selectedModelOption = computed({
-  get: () => {
-    if (selectedAgent.value === 'codex') {
-      const value = codexModelSelectionValue(
-        selectedModel.value,
-        currentSession.value?.reasoningEffort ?? draftReasoningEffort.value
-      );
-      if (
-        modelOptions.value.some(
-          option => 'children' in option && option.children.some(child => child.value === value)
-        )
-      ) {
-        return value;
-      }
-    }
-    return selectedModel.value;
-  },
-  set: (value: string) => {
-    // Selection commits the choice even if an IME composition never ended.
-    // Close before updating options, since recent-model regrouping can unmount the clicked row.
-    closeModelSelector();
-    selectedModel.value = value;
-  },
+const unifiedTriggerModelLabel = computed(() => {
+  const agent = selectedAgent.value;
+  const model = selectedModel.value.trim() || defaultModelForAgent(agent);
+  const option = builtinModelOptions.value.find(item => item.value === model);
+  return option?.label ?? (agent === 'codex' ? resolveCodexModelOption(model).label : model);
 });
+
+type ModelSelection = Pick<WebSessionSummary, 'model' | 'reasoningEffort'>;
+
+async function applyModelSelection(
+  session: SessionTab | null,
+  { model, reasoningEffort }: ModelSelection
+) {
+  model = model.trim();
+  if (isArchivedPreviewSession(session)) return;
+  if (model && (session?.agent ?? draftAgent.value) === 'pi') {
+    piFrequentModelValues.value = rememberPiFrequentModel(piFrequentModelValues.value, model);
+  }
+  const modelChanged = model !== (session?.model ?? draftModel.value);
+  const effortChanged = reasoningEffort !== (session?.reasoningEffort ?? draftReasoningEffort.value);
+  if (!modelChanged && !effortChanged) return;
+
+  if (!session || isDraftSession(session)) {
+    draftModel.value = model;
+    draftReasoningEffort.value = reasoningEffort;
+    if (session) {
+      updateDraftSession(session.id, current => ({
+        ...current,
+        model,
+        reasoningEffort,
+        updatedAt: new Date().toISOString(),
+      }));
+    }
+    return;
+  }
+
+  const noticeKey = getRuntimeSwitchNoticeKey();
+  const sessionID = session.id;
+  if (modelChanged) await webSessionStore.updateModel(sessionID, model);
+  if (effortChanged) await webSessionStore.updateReasoningEffort(sessionID, reasoningEffort);
+  showRuntimeSwitchNotice(noticeKey);
+}
+
+async function handleUnifiedModelSelection(selection: ModelSelection) {
+  try {
+    await applyModelSelection(currentSession.value, selection);
+    return true;
+  } catch (error) {
+    message.error(error instanceof Error ? error.message : t('common.error'));
+    return false;
+  }
+}
+
+function handleUnifiedModelItemRemove(payload: {
+  value: string;
+  modelId: string;
+  kind: 'recent' | 'custom';
+}) {
+  if (payload.kind === 'recent') {
+    removeRecentModel(payload.value);
+    return;
+  }
+  const agent = selectedAgent.value;
+  if (agent === 'pi') {
+    return;
+  }
+  const normalized = payload.modelId.trim();
+  if (!normalized) {
+    return;
+  }
+  setCustomModelsForAgent(agent, removeCustomModel(customModelsForAgent(agent), normalized));
+  if (selectedModel.value === normalized) {
+    const fallbackModel = defaultModelForAgent(agent);
+    if (fallbackModel) {
+      handleUnifiedModelSelection({
+        model: fallbackModel,
+        reasoningEffort: defaultReasoningEffortForAgent(agent),
+      });
+    }
+  }
+}
 
 const selectedClaudeRuntime = computed<WebSessionClaudeRuntimeOption>({
   get: () => currentSession.value?.claudeRuntime ?? draftClaudeRuntime.value,
@@ -12561,50 +11783,6 @@ const selectedClaudeRuntime = computed<WebSessionClaudeRuntimeOption>({
       const noticeKey = getRuntimeSwitchNoticeKey();
       void webSessionStore
         .updateClaudeRuntime(currentRealSession.value.id, next)
-        .then(() => showRuntimeSwitchNotice(noticeKey))
-        .catch(error => {
-          message.error(error instanceof Error ? error.message : t('common.error'));
-        });
-    }
-  },
-});
-
-const selectedReasoningEffort = computed<WebSessionReasoningEffort>({
-  get: () => {
-    const current = currentSession.value?.reasoningEffort ?? draftReasoningEffort.value;
-    return selectedAgent.value === 'devin' || selectedAgent.value === 'agy'
-      ? reasoningEffortForModel(selectedModel.value, current)
-      : current;
-  },
-  set: value => {
-    const next = value as WebSessionReasoningEffort;
-    const nextModel =
-      selectedAgent.value === 'devin'
-        ? resolveDevinModelForReasoning(
-            runtimeConfig.value?.devinModels ?? [],
-            selectedModel.value,
-            next
-          )
-        : selectedModel.value;
-    draftModel.value = nextModel;
-    draftReasoningEffort.value = next;
-    if (isDraftSession(currentSession.value)) {
-      updateActiveDraftSession(current => ({
-        ...current,
-        model: nextModel,
-        reasoningEffort: next,
-        updatedAt: new Date().toISOString(),
-      }));
-      return;
-    }
-    if (currentRealSession.value) {
-      const noticeKey = getRuntimeSwitchNoticeKey();
-      void (async () => {
-        if (nextModel !== selectedModel.value) {
-          await webSessionStore.updateModel(currentRealSession.value!.id, nextModel);
-        }
-        await webSessionStore.updateReasoningEffort(currentRealSession.value!.id, next);
-      })()
         .then(() => showRuntimeSwitchNotice(noticeKey))
         .catch(error => {
           message.error(error instanceof Error ? error.message : t('common.error'));
@@ -12805,7 +11983,7 @@ function openCustomModelManageDialog(agent: WebSessionCustomModelAgent) {
 }
 
 function openCustomModelDialog() {
-  const inputValue = ref((currentSession.value?.model ?? draftModel.value).trim());
+  const inputValue = ref(selectedModel.value.trim());
   const selectedAgentValue = selectedAgent.value;
   const customModelAgent: WebSessionCustomModelAgent | null =
     selectedAgentValue === 'pi' ? null : selectedAgentValue;
@@ -12858,38 +12036,14 @@ function openCustomModelDialog() {
       if (customModelAgent) {
         rememberCustomModelForAgent(customModelAgent, nextModel);
       }
-      const currentEffort = currentSession.value?.reasoningEffort ?? draftReasoningEffort.value;
+      const currentEffort = selectedReasoningEffort.value;
       const nextEffort =
-        selectedAgent.value === 'codex' ||
+        (selectedAgent.value === 'codex' && currentEffort !== 'default') ||
         selectedAgent.value === 'devin' ||
         selectedAgent.value === 'agy'
           ? reasoningEffortForModel(nextModel, currentEffort)
           : currentEffort;
-      draftModel.value = nextModel;
-      draftReasoningEffort.value = nextEffort;
-      if (!currentSession.value) {
-        return true;
-      }
-      if (isDraftSession(currentSession.value)) {
-        updateActiveDraftSession(current => ({
-          ...current,
-          model: nextModel,
-          reasoningEffort: nextEffort,
-          updatedAt: new Date().toISOString(),
-        }));
-        return true;
-      }
-      try {
-        const sessionID = currentSession.value.id;
-        await webSessionStore.updateModel(sessionID, nextModel);
-        if (nextEffort !== currentEffort) {
-          await webSessionStore.updateReasoningEffort(sessionID, nextEffort);
-        }
-        return true;
-      } catch (error) {
-        message.error(error instanceof Error ? error.message : t('common.error'));
-        return false;
-      }
+      return handleUnifiedModelSelection({ model: nextModel, reasoningEffort: nextEffort });
     },
   });
 }
@@ -14100,6 +13254,24 @@ async function handleCreateSession(
       maybeNotifyCodexCompatibilityMode();
     }
     const worktreeId = resolveCreateSessionWorktreeId(source);
+    const matchingSource = source?.agent === agent ? source : null;
+    const useDraft = draftAgent.value === agent;
+    const resolvedModel =
+      matchingSource?.model || (useDraft && draftModel.value) || defaultModelForAgent(agent);
+    const preferredEffort =
+      matchingSource?.reasoningEffort ||
+      (useDraft && draftReasoningEffort.value) ||
+      defaultReasoningEffortForAgent(agent);
+    const resolvedReasoningEffort =
+      agent === 'agy'
+        ? resolveAgyEffortForModel(
+            runtimeConfig.value?.agyModels ?? [],
+            resolvedModel,
+            preferredEffort,
+            runtimeConfig.value?.agyDefaultModel,
+            runtimeConfig.value?.agyDefaultReasoningEffort
+          )
+        : preferredEffort;
     const session = await webSessionStore.createSession(
       projectId,
       {
@@ -14113,12 +13285,8 @@ async function handleCreateSession(
                 : 'claude'
               : draftClaudeRuntime.value
             : 'claude',
-        model: source?.model || draftModel.value || defaultModelForAgent(agent),
-        reasoningEffort:
-          source?.reasoningEffort ||
-          (agent === 'codex'
-            ? selectedReasoningEffort.value
-            : defaultReasoningEffortForAgent(agent)),
+        model: resolvedModel,
+        reasoningEffort: resolvedReasoningEffort,
         workflowMode: source?.workflowMode || draftWorkflowMode.value,
         codexFastMode: agent === 'codex' && (source?.codexFastMode ?? draftCodexFastMode.value),
         permissionLevel:
@@ -15113,34 +14281,22 @@ async function executePiSlashCommand(
     return;
   }
 
+  const target = isDraftSession(initialSession) ? initialSession : realSession;
   if (command.kind === 'model') {
-    if (!realSession || isDraftSession(initialSession)) {
-      selectedModel.value = command.model;
-      message.success(t('webSession.piCommandModelChanged', { model: command.model }));
-      return;
-    }
-    const currentEffort = realSession.reasoningEffort;
-    const catalogEntry = piModelInfo(command.model);
-    const supportedEffort = catalogEntry
-      ? resolvePiReasoningEfforts(runtimeConfig.value?.piModels ?? [], command.model)
-      : null;
-    const nextEffort = supportedEffort?.includes(currentEffort) ? currentEffort : 'default';
-    await webSessionStore.updateModel(realSession.id, command.model);
-    if (nextEffort !== currentEffort) {
-      await webSessionStore.updateReasoningEffort(realSession.id, nextEffort);
-    }
+    const currentEffort = target?.reasoningEffort ?? draftReasoningEffort.value;
+    const supported = resolvePiReasoningEfforts(runtimeConfig.value?.piModels ?? [], command.model);
+    await applyModelSelection(target, {
+      model: command.model,
+      reasoningEffort: supported.includes(currentEffort) ? currentEffort : 'default',
+    });
     message.success(t('webSession.piCommandModelChanged', { model: command.model }));
     return;
   }
 
   if (command.kind === 'thinking') {
-    const model = realSession?.model ?? selectedModel.value;
+    const model = target?.model ?? draftModel.value;
     assertPiThinkingLevelSupported(model, command.level);
-    if (!realSession || isDraftSession(initialSession)) {
-      selectedReasoningEffort.value = command.level;
-    } else {
-      await webSessionStore.updateReasoningEffort(realSession.id, command.level);
-    }
+    await applyModelSelection(target, { model, reasoningEffort: command.level });
     message.success(
       t('webSession.piCommandThinkingChanged', {
         level: command.level === 'none' ? 'off' : command.level,
@@ -18567,20 +17723,27 @@ useResizeObserver(timelineScrollRef, entries => {
   }
 });
 
+// Fill empty drafts when the catalog arrives, without changing an explicit selection.
 watch(
-  () => selectedAgent.value,
-  value => {
-    if (
-      !draftModel.value ||
-      (value === 'claude' && draftModel.value.startsWith('gpt-')) ||
-      (value === 'devin' && !builtinModelValuesForAgent('devin').includes(draftModel.value))
-    ) {
-      draftModel.value = defaultModelForAgent(value);
+  () => {
+    const agent = selectedAgent.value;
+    const session = currentSession.value;
+    if ((agent !== 'pi' && agent !== 'agy') || (session && !isDraftSession(session))) return '';
+    return selectedModel.value.trim() ? '' : defaultModelForAgent(agent);
+  },
+  model => {
+    if (!model) return;
+    const session = currentSession.value;
+    const effort = selectedReasoningEffort.value;
+    const reasoningEffort =
+      effort === 'default' ? defaultReasoningEffortForAgent(selectedAgent.value) : effort;
+    draftModel.value = model;
+    draftReasoningEffort.value = reasoningEffort;
+    if (isDraftSession(session)) {
+      updateActiveDraftSession(current => ({ ...current, model, reasoningEffort }));
     }
-    if (value === 'codex' && !draftModel.value.startsWith('gpt-')) {
-      draftModel.value = defaultModelForAgent(value);
-    }
-  }
+  },
+  { immediate: true }
 );
 
 onMounted(() => {
@@ -18624,9 +17787,6 @@ onBeforeUnmount(() => {
   panelOwnsEventFocus = false;
   clearRuntimeConfigRetry();
   dismissAgyAuthConflictNotification();
-  clearComposerSelectorHoverCloseTimer('model');
-  clearComposerSelectorHoverCloseTimer('reasoning');
-  resetModelSearchInteraction();
   if (!pendingTimelinePositionRestore.value) {
     captureTimelinePosition(props.projectId, currentSession.value?.id ?? '', true);
   }

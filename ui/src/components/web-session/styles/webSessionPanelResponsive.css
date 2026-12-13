@@ -118,20 +118,19 @@
 
   .composer-config.is-mobile
     .composer-config-row:has(
-      > :is(.reasoning-select, .claude-runtime-select, .fusion-config-trigger)
+      > :is(.claude-runtime-select, .fusion-config-trigger)
     )
     > .model-select {
     grid-column-end: -2;
   }
 
-  .composer-config.is-mobile .reasoning-select,
   .composer-config.is-mobile .claude-runtime-select {
     width: 100%;
     min-width: 82px;
   }
 
   .composer-config.is-mobile
-    :is(.reasoning-select, .claude-runtime-select, .fusion-config-trigger) {
+    :is(.claude-runtime-select, .fusion-config-trigger) {
     grid-column: -2;
     grid-row: 1;
     justify-self: end;
