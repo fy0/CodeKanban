@@ -66,12 +66,6 @@
             </template>
             {{ t('nav.settings') }}
           </n-button>
-          <n-button quaternary size="small" @click="goToGuide">
-            <template #icon>
-              <n-icon><BookOutline /></n-icon>
-            </template>
-            {{ t('nav.guide') }}
-          </n-button>
           <n-button type="primary" size="small" @click="showCreateDialog = true">
             <template #icon>
               <n-icon><AddOutline /></n-icon>
@@ -340,7 +334,6 @@ import {
   ArrowDownOutline,
   ArrowUpCircleOutline,
   ArrowUpOutline,
-  BookOutline,
   ChatbubblesOutline,
   EllipsisHorizontalOutline,
   FolderOpenOutline,
@@ -595,10 +588,6 @@ const latestWorkspaceProjectId = computed(
 
 function goToSettings() {
   void router.push('/settings');
-}
-
-function goToGuide() {
-  void router.push({ name: 'guide' });
 }
 
 function getCardActions(project: Project): DropdownOption[] {

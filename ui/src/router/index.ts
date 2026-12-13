@@ -28,11 +28,6 @@ const router = createRouter({
       component: () => import('@/views/BranchManagement.vue'),
     },
     {
-      path: '/guide',
-      name: 'guide',
-      component: () => import('@/views/UserGuide.vue'),
-    },
-    {
       path: '/settings',
       name: 'settings',
       component: () => import('@/views/GeneralSettings.vue'),

@@ -52,7 +52,6 @@ export default {
   },
   nav: {
     settings: '总设置',
-    guide: '使用指引',
     about: '关于',
     home: '首页',
     visitProject: '访问项目',

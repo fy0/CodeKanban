@@ -10,7 +10,6 @@
 | `/projects` | `ProjectList.vue` / `ProjectBrowser.vue` | `projects.html` | 卡片、网格、表单、导航及状态色（`/` 自动跳转最近项目工作区） |
 | `/project/:id` | `ProjectWorkspace.vue` | `workspace.html` | 会话、输入区、工具状态、面板和导航 |
 | `/project/:id/branches` | `BranchManagement.vue` | `branches.html` | 分支、工作树、相关弹窗 |
-| `/guide` | `UserGuide.vue` | `guide.html` | 阅读宽度、字体、卡片、代码块 |
 | `/settings` | `GeneralSettings.vue` | `settings.html` | 现有设置保持完整；顶部新增 Theme Studio 入口 |
 
 同一工作区路由里的终端、文件和 Git 差异，额外拆成 `terminal.html`、`files.html`、`changes.html` 以便独立验收。`components.html` 是状态与弹窗目录。因此是 4 × 10 = 40 个静态视图，不把别名页面计入数量。

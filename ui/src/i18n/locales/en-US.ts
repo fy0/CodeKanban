@@ -52,7 +52,6 @@ export default {
   },
   nav: {
     settings: 'Settings',
-    guide: 'User Guide',
     about: 'About',
     home: 'Home',
     visitProject: 'Visit Project',
