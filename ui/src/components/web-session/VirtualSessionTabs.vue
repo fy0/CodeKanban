@@ -291,26 +291,37 @@ defineExpose({ scrollToActive });
   position: relative;
   height: 32px;
 }
-.virtual-tab-wrapper {
+.virtual-session-tabs .n-tabs .n-tabs-nav--card-type .n-tabs-tab-wrapper.virtual-tab-wrapper {
   position: absolute;
   top: 0;
   left: 0;
+  display: flex;
+  align-items: stretch;
   padding-right: 4px;
   box-sizing: border-box;
 }
-.n-tabs-tab {
+.virtual-session-tabs .n-tabs .n-tabs-nav--card-type .n-tabs-tab {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 6px;
   height: 32px;
-  padding: 4px 8px;
+  padding: 0 8px;
   box-sizing: border-box;
-  border: 1px solid;
-  border-radius: 4px 4px 0 0;
+  border: 1px solid var(--n-tab-border-color, var(--app-border, #e0e0e0));
+  border-radius: min(var(--ck-radius, 4px), 4px) min(var(--ck-radius, 4px), 4px) 0 0;
   font-size: 13px;
+  line-height: 1;
   white-space: nowrap;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
 }
-.n-tabs-tab--active::after {
+.virtual-session-tabs .n-tabs .n-tabs-nav--card-type .n-tabs-tab--active::after {
   content: '';
   position: absolute;
   bottom: 5px;
@@ -318,13 +329,13 @@ defineExpose({ scrollToActive });
   width: 24%;
   height: 2px;
   border-radius: 1px;
-  background: var(--n-primary-color, var(--app-primary-color, #18a058));
+  background: var(--app-accent, var(--n-primary-color, #4f46e5));
 }
-.n-tabs-tab:focus-visible {
-  outline: 2px solid var(--n-primary-color, #18a058);
+.virtual-session-tabs .n-tabs .n-tabs-nav--card-type .n-tabs-tab:focus-visible {
+  outline: 2px solid var(--app-focus-ring, var(--n-primary-color, #4f46e5));
   outline-offset: -2px;
 }
-.n-tabs-tab.is-dragging {
+.virtual-session-tabs .n-tabs .n-tabs-nav--card-type .n-tabs-tab.is-dragging {
   opacity: 0.45;
 }
 .n-tabs-tab__close {
@@ -338,10 +349,20 @@ defineExpose({ scrollToActive });
   border: 0;
   border-radius: 3px;
   color: inherit;
+  opacity: 0.56;
   background: transparent;
   cursor: pointer;
+  transition:
+    opacity 0.14s ease,
+    background-color 0.14s ease;
+}
+.n-tabs-tab:hover .n-tabs-tab__close,
+.n-tabs-tab--active .n-tabs-tab__close,
+.n-tabs-tab__close:focus-visible {
+  opacity: 0.9;
 }
 .n-tabs-tab__close:hover {
-  background: color-mix(in srgb, currentColor 12%, transparent);
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 14%, transparent);
 }
 </style>

@@ -1,6 +1,23 @@
 <template>
-  <n-dropdown scrollable :options="themeOptions" :trigger="resolvedTrigger" @select="handleSelect">
-    <n-button quaternary circle size="small" aria-label="Theme / 外观" @click="handleButtonClick">
+  <n-dropdown
+    :id="menuId"
+    v-model:show="menuOpen"
+    class="theme-switcher-menu"
+    scrollable
+    :options="themeOptions"
+    trigger="hover"
+    @clickoutside="menuOpen = false"
+    @select="handleSelect"
+  >
+    <n-button
+      quaternary
+      circle
+      size="small"
+      aria-label="Theme / 外观"
+      aria-haspopup="menu"
+      :aria-expanded="menuOpen"
+      @click="menuOpen = true"
+    >
       <template #icon>
         <n-icon size="18">
           <component :is="isDarkTheme ? MoonOutline : SunnyOutline" />
@@ -11,58 +28,27 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h } from 'vue';
+import { computed, h, ref, useId } from 'vue';
 import { useRouter } from 'vue-router';
-import { storeToRefs } from 'pinia';
-import { NIcon, useDialog } from 'naive-ui';
+import { useEventListener } from '@vueuse/core';
+import { NIcon } from 'naive-ui';
 import { MoonOutline, SunnyOutline, CheckmarkOutline } from '@vicons/ionicons5';
 import { useSettingsStore } from '@/stores/settings';
 import { useAppearanceStore } from '@/stores/appearance';
-import { isSupportedThemePreset } from '@/constants/themes';
 import { useLocale } from '@/composables/useLocale';
 import { useUnifiedThemeChoices } from '@/composables/useUnifiedThemeChoices';
 import { isDarkHex } from '@/utils/color';
-import {
-  createThemeMaintenanceWarningController,
-  createThemeSelectionController,
-} from '@/utils/themeMaintenanceWarning';
 import type { DropdownOption } from 'naive-ui';
 
-const props = withDefaults(
-  defineProps<{
-    quickToggleOnClick?: boolean;
-    trigger?: 'hover' | 'click';
-  }>(),
-  {
-    quickToggleOnClick: true,
-    trigger: undefined,
-  }
-);
+const menuOpen = ref(false);
 
 const { t, locale } = useLocale();
 const appearance = useAppearanceStore();
 const router = useRouter();
-const dialog = useDialog();
-const settingsStore = useSettingsStore();
-const { activeTheme, currentPresetId, followSystemTheme } = storeToRefs(settingsStore);
-const themeWarningController = createThemeMaintenanceWarningController({
-  t,
-  warning: options => dialog.warning(options),
-});
-const themeSelectionController = createThemeSelectionController({
-  getCurrentPresetId: () =>
-    appearance.isClassic && !settingsStore.customTheme ? currentPresetId.value : '',
-  isFollowSystemTheme: () => followSystemTheme.value,
-  selectPreset: presetId => settingsStore.selectPreset(presetId),
-  toggleFollowSystemTheme: enabled => settingsStore.toggleFollowSystemTheme(enabled),
-  confirmPresetThemeChange: themeWarningController.confirmPresetThemeChange,
-  confirmFollowSystemEnable: themeWarningController.confirmFollowSystemEnable,
-  shouldConfirmPresetThemeChange: presetId => !isSupportedThemePreset(presetId),
-  shouldConfirmFollowSystemEnable: () => false,
-});
+const settings = useSettingsStore();
 
 const isDarkTheme = computed(() =>
-  appearance.isClassic ? isDarkHex(activeTheme.value.bodyColor) : appearance.scheme === 'dark'
+  appearance.isClassic ? isDarkHex(settings.activeTheme.bodyColor) : appearance.scheme === 'dark'
 );
 
 // 渲染颜色圆点
@@ -80,37 +66,66 @@ const renderColorDot = (color: string) =>
 // 渲染选中图标
 const renderCheckIcon = () => h(NIcon, null, { default: () => h(CheckmarkOutline) });
 
-const { choices, selectedKey, select } = useUnifiedThemeChoices();
-const resolvedTrigger = computed(
-  () => props.trigger ?? (props.quickToggleOnClick ? 'hover' : 'click')
-);
+const { choices, selectedKey, select, currentMode, changeMode } = useUnifiedThemeChoices();
+const menuId = useId();
 
-// Every choice lives in the same theme list, regardless of its renderer or palette source.
+useEventListener('keydown', event => {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+
+  const viewport = document.getElementById(menuId)?.querySelector('.n-scrollbar-container');
+  if (!viewport) return;
+
+  // Wait for Naive UI's keyboard handler to update the highlighted option.
+  requestAnimationFrame(() => {
+    if (!event.defaultPrevented) return;
+    const pending = viewport.querySelector('.n-dropdown-option-body--pending');
+    if (!pending) return;
+
+    const optionBounds = pending.getBoundingClientRect();
+    const viewportBounds = viewport.getBoundingClientRect();
+    if (optionBounds.bottom > viewportBounds.bottom) {
+      viewport.scrollTop += optionBounds.bottom - viewportBounds.bottom;
+    } else if (optionBounds.top < viewportBounds.top) {
+      viewport.scrollTop += optionBounds.top - viewportBounds.top;
+    }
+  });
+});
+
 const themeOptions = computed<DropdownOption[]>(() => {
   return [
     {
       type: 'group',
+      key: 'mode',
+      label: locale.value === 'zh-CN' ? '明暗模式' : 'Color mode',
+      children: ['light', 'dark', 'system'].map(value => ({
+        label: value === 'system' ? t('theme.followSystem') : t(`theme.${value}`),
+        key: value,
+        icon: currentMode.value === value ? renderCheckIcon : undefined,
+      })),
+    },
+    { type: 'divider', key: 'mode-divider' },
+    {
+      type: 'group',
       key: 'themes',
       label: locale.value === 'zh-CN' ? '主题' : 'Themes',
-      children: choices.value.map(choice => ({
-        label: choice.label,
-        key: choice.key,
-        icon:
-          selectedKey.value === choice.key
-            ? renderCheckIcon
-            : () => renderColorDot(choice.preview.accent),
-      })),
+      children: choices.value.flatMap(choice => {
+        const basicPreset = choice.key === 'preset:light' || choice.key === 'preset:dark';
+        if (basicPreset && appearance.isClassic) return [];
+        return [
+          {
+            label: basicPreset ? `Classic · ${choice.label}` : choice.label,
+            key: choice.key,
+            icon:
+              selectedKey.value === choice.key
+                ? renderCheckIcon
+                : () => renderColorDot(choice.preview.accent),
+          },
+        ];
+      }),
     },
     {
       type: 'divider',
       key: 'divider',
-    },
-    {
-      label: t('theme.followSystem'),
-      key: 'follow-system',
-      icon: (appearance.isClassic ? followSystemTheme.value : appearance.mode === 'system')
-        ? renderCheckIcon
-        : undefined,
     },
     {
       key: 'appearance-settings',
@@ -120,13 +135,9 @@ const themeOptions = computed<DropdownOption[]>(() => {
 });
 
 const handleSelect = async (key: string) => {
-  if (key.startsWith('theme:')) {
-    select(key);
-    return;
-  }
-  if (key.startsWith('preset:')) {
+  if (key.startsWith('theme:') || key.startsWith('preset:')) {
     if (selectedKey.value !== key) {
-      await themeSelectionController.selectPresetWithConfirmation(key.slice('preset:'.length));
+      select(key);
     }
     return;
   }
@@ -134,32 +145,18 @@ const handleSelect = async (key: string) => {
     await router.push({ name: 'settings', query: { section: 'theme' } });
     return;
   }
-  if (key === 'follow-system' && !appearance.isClassic) {
-    appearance.setMode(appearance.mode === 'system' ? appearance.scheme : 'system');
-    return;
+  if (key === 'light' || key === 'dark' || key === 'system') {
+    changeMode(key);
   }
-  if (key === 'follow-system') {
-    await themeSelectionController.toggleFollowSystemThemeWithConfirmation(
-      !followSystemTheme.value
-    );
-  } else {
-    await themeSelectionController.selectPresetWithConfirmation(key);
-  }
-};
-
-// 快速切换 dark/light 主题
-const handleQuickToggle = async () => {
-  if (!appearance.isClassic) {
-    appearance.setMode(appearance.scheme === 'dark' ? 'light' : 'dark');
-    return;
-  }
-  await themeSelectionController.quickToggleLightDark();
-};
-
-const handleButtonClick = async () => {
-  if (!props.quickToggleOnClick) {
-    return;
-  }
-  await handleQuickToggle();
 };
 </script>
+
+<style>
+.theme-switcher-menu {
+  max-height: min(360px, 60dvh);
+}
+
+.theme-switcher-menu .n-scrollbar-container {
+  overscroll-behavior-y: contain;
+}
+</style>

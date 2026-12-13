@@ -2,14 +2,42 @@
 import { describe, expect, it } from 'vitest';
 import { mount } from '@vue/test-utils';
 import WebSessionSidebarRow from '../WebSessionSidebarRow.vue';
-import { WEB_SESSION_SIDEBAR_VIRTUAL_ITEM_SIZE, type WebSessionSidebarRowView } from '../webSessionSidebarVirtualList';
+import {
+  WEB_SESSION_SIDEBAR_VIRTUAL_ITEM_SIZE,
+  type WebSessionSidebarRowView,
+} from '../webSessionSidebarVirtualList';
 
-const title = '0100 · 检查大量会话的标题扫描 / Review long session titles without losing keyboard access';
+const title =
+  '0100 · 检查大量会话的标题扫描 / Review long session titles without losing keyboard access';
 function row(active = false): WebSessionSidebarRowView {
-  return { key: 'session-100', sessionId: 'session-100', title, iconHtml: '', subtitle: 'Not a second visible line', tooltip: title, accentColor: '#315FC4', toneClass: '', active, archived: false, archiving: false, hasWorkflowPlanBadge: false, hasScheduledPlanExecution: false, hasScheduledInput: false, scheduledInputTitle: '', singleProject: true, currentIndicatorTitle: 'Current', activityTimeLabel: '12:00', activityTimeTitle: '12:00', moreActionsLabel: 'More' };
+  return {
+    key: 'session-100',
+    sessionId: 'session-100',
+    title,
+    iconHtml: '',
+    subtitle: 'Not a second visible line',
+    tooltip: title,
+    accentColor: '#315FC4',
+    toneClass: '',
+    active,
+    archived: false,
+    archiving: false,
+    hasWorkflowPlanBadge: false,
+    hasScheduledPlanExecution: false,
+    hasScheduledInput: false,
+    scheduledInputTitle: '',
+    singleProject: true,
+    currentIndicatorTitle: 'Current',
+    activityTimeLabel: '12:00',
+    activityTimeTitle: '12:00',
+    moreActionsLabel: 'More',
+  };
 }
 function create(active = false) {
-  return mount(WebSessionSidebarRow, { props: { row: row(active), actionOptions: [] }, global: { stubs: { NDropdown: true, NIcon: true } } });
+  return mount(WebSessionSidebarRow, {
+    props: { row: row(active), actionOptions: [] },
+    global: { stubs: { NDropdown: true, NIcon: true } },
+  });
 }
 describe('title-first compact session rows', () => {
   it('retains the original 38px virtual slot instead of expanding rows for a theme', () => {

@@ -29,9 +29,9 @@
 .session-sidebar-search-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 0 6px;
-  border-bottom: 1px solid color-mix(in srgb, var(--n-primary-color) 8%, var(--n-border-color));
+  gap: 6px;
+  padding: 6px 2px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--app-border, var(--n-border-color)) 72%, transparent);
 }
 
 .session-sidebar-search-progress {
@@ -53,10 +53,12 @@
   min-width: 0;
   flex: 1 1 auto;
   --n-height: var(--session-sidebar-control-height);
+  --n-padding-left: 8px;
+  --n-padding-right: 8px;
 }
 
 .session-sidebar-search-input:deep(.n-input) {
-  border-radius: 6px;
+  border-radius: min(var(--ck-radius, 4px), 5px);
 }
 
 .session-sidebar-search-input:deep(.n-input__prefix) {
@@ -70,7 +72,7 @@
   padding: 0;
   flex: 0 0 var(--session-sidebar-control-height);
   border: 1px solid var(--n-border-color);
-  border-radius: 6px;
+  border-radius: min(var(--ck-radius, 4px), 5px);
   background: transparent;
   color: var(--n-text-color-2);
 }
@@ -121,7 +123,7 @@
 }
 
 .session-sidebar-scope-control:deep(.split-dropdown-control) {
-  border-radius: 6px;
+  border-radius: min(var(--ck-radius, 4px), 5px);
 }
 
 .session-sidebar-scope-control:deep(.split-dropdown-main),
@@ -155,14 +157,14 @@
   height: var(--session-sidebar-count-height);
   padding: 0 5px;
   flex-shrink: 0;
-  border-radius: 5px;
+  border-radius: min(var(--ck-radius, 4px), 5px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: color-mix(in srgb, var(--n-primary-color) 9%, var(--app-surface-color, #fff));
-  color: color-mix(in srgb, var(--n-primary-color) 58%, var(--n-text-color-2));
-  font-size: 10px;
-  font-weight: 700;
+  background: color-mix(in srgb, var(--n-primary-color, var(--app-accent)) 9%, var(--app-surface-color, #fff));
+  color: color-mix(in srgb, var(--n-primary-color, var(--app-accent)) 58%, var(--n-text-color-2));
+  font-size: 10.5px;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 
@@ -224,10 +226,10 @@
   border-radius: 4px;
   background: transparent;
   font-family: inherit;
-  font-size: var(--session-sidebar-title-font-size, 12px);
-  font-weight: 600;
-  color: var(--n-text-color-2);
-  letter-spacing: 0;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--app-text-muted, var(--n-text-color-3));
+  letter-spacing: 0.01em;
   text-align: left;
   cursor: pointer;
 }
@@ -275,11 +277,11 @@
   justify-content: space-between;
   gap: 8px;
   padding: 14px 0 6px;
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 10.5px;
+  font-weight: 400;
   color: var(--n-text-color-3);
   text-transform: uppercase;
-  letter-spacing: 0;
+  letter-spacing: 0.02em;
 }
 
 .session-sidebar-section-label {
@@ -324,7 +326,7 @@
   border-radius: 8px;
   padding: 10px 12px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 400;
   cursor: pointer;
   transition:
     border-color 0.18s ease,

@@ -1,7 +1,8 @@
 .chat-markdown {
   color: var(--app-text-primary, var(--app-text-color, #111827));
-  font-size: 14px;
-  line-height: 1.72;
+  font-size: var(--ck-chat-font-size, 13.5px);
+  line-height: var(--ck-chat-line-height, 1.66);
+  letter-spacing: 0;
   word-break: break-word;
 }
 
@@ -64,22 +65,30 @@
 .chat-markdown h4,
 .chat-markdown h5,
 .chat-markdown h6 {
-  margin: 1.2em 0 0.55em;
-  line-height: 1.3;
-  font-weight: 700;
+  margin: 1.15em 0 0.5em;
+  line-height: 1.38;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   color: var(--app-text-primary, var(--app-text-color, #111827));
 }
 
+.chat-markdown strong,
+.chat-markdown b {
+  font-weight: 600;
+}
+
 .chat-markdown h1 {
-  font-size: 1.55em;
+  font-size: var(--ck-chat-h1-size, 1.32em);
 }
 
 .chat-markdown h2 {
-  font-size: 1.35em;
+  font-size: var(--ck-chat-h2-size, 1.18em);
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid color-mix(in srgb, var(--app-border, var(--n-border-color)) 72%, transparent);
 }
 
 .chat-markdown h3 {
-  font-size: 1.18em;
+  font-size: var(--ck-chat-h3-size, 1.08em);
 }
 
 .chat-markdown h4,
@@ -140,16 +149,16 @@
 
 .chat-markdown blockquote {
   margin: 1em 0;
-  padding: 0.2em 0 0.2em 14px;
-  border-left: 3px solid
+  padding: 4px 0 4px 14px;
+  border-left: 2.5px solid
     color-mix(
       in srgb,
-      var(--app-accent, var(--n-primary-color)) 28%,
+      var(--app-accent, var(--n-primary-color)) 58%,
       var(--app-border, var(--n-border-color))
     );
-  border-radius: 0 12px 12px 0;
-  color: var(--app-text-muted, var(--n-text-color-3));
-  background: color-mix(in srgb, var(--app-accent-soft, transparent) 70%, transparent);
+  border-radius: 0;
+  color: var(--app-text-secondary, var(--n-text-color-2));
+  background: transparent;
 }
 
 .chat-markdown a {
@@ -192,7 +201,7 @@
   );
   color: var(--app-text-secondary, var(--n-text-color-2));
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 400;
   line-height: 1;
   cursor: pointer;
   transition:
@@ -230,9 +239,17 @@
 }
 
 .chat-markdown :not(pre) > code {
-  color: var(--app-info, var(--n-info-color, #2563eb));
-  font-family: 'Fira Code', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
-  font-size: 0.92em;
+  padding: 0.08em 0.34em;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--app-border, var(--n-border-color)) 55%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--app-text-primary, #111827) 4.2%,
+    var(--app-surface-sunken, rgba(15, 23, 42, 0.03))
+  );
+  color: var(--app-text-primary, var(--n-text-color-1));
+  font-family: 'Cascadia Code', 'JetBrains Mono', 'Fira Code', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: 0.87em;
 }
 
 .chat-markdown pre {
@@ -242,114 +259,101 @@
 
 .chat-markdown pre.markdown-code-block {
   position: relative;
-  border: 1px solid
-    color-mix(
-      in srgb,
-      var(--app-accent, var(--n-primary-color)) 14%,
-      var(--app-border, var(--n-border-color))
-    );
-  border-radius: 14px;
-  background: linear-gradient(
-    180deg,
-    color-mix(
-      in srgb,
-      var(--app-surface-raised, #fff) 92%,
-      var(--app-accent, var(--n-primary-color)) 8%
-    ),
-    var(--app-surface-sunken, color-mix(in srgb, var(--app-surface-color, #fff) 97%, black 3%))
-  );
-  box-shadow: 0 10px 28px
-    color-mix(in srgb, var(--app-shadow, rgba(15, 23, 42, 0.06)) 62%, transparent);
+  border: 1px solid var(--app-border, var(--n-border-color));
+  border-radius: min(var(--ck-radius, 10px), 10px);
+  background: var(--app-surface-sunken, color-mix(in srgb, var(--app-surface-color, #fff) 96%, black 4%));
+  box-shadow: none;
 }
 
 .chat-markdown .markdown-code-copy-button {
   position: absolute;
-  top: 10px;
-  right: 14px;
+  top: 7px;
+  right: 10px;
   z-index: 1;
-  padding: 0;
-  border: none;
-  background: transparent;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--app-border, var(--n-border-color)) 75%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--app-surface, #fff) 80%, transparent);
   color: var(--app-text-secondary, var(--n-text-color-2));
-  font-size: 10px;
-  line-height: 1;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-size: 11px;
+  line-height: 1.2;
+  font-weight: 400;
+  letter-spacing: 0.01em;
   cursor: pointer;
   transition:
-    color 0.18s ease,
-    opacity 0.18s ease;
+    color 0.15s ease,
+    border-color 0.15s ease,
+    background-color 0.15s ease;
 }
 
 .chat-markdown .markdown-code-copy-button:hover {
-  color: var(--app-focus-ring, var(--n-primary-color));
-  opacity: 1;
+  border-color: var(--app-accent, var(--n-primary-color));
+  background: var(--app-accent-soft, rgba(79, 70, 229, 0.1));
+  color: var(--app-accent, var(--n-primary-color));
 }
 
 .chat-markdown pre.markdown-code-block[data-language]::before {
   content: attr(data-language);
   display: block;
-  padding: 10px 14px 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--app-border, var(--n-border-color)) 72%, transparent);
+  background: color-mix(in srgb, var(--app-surface, #fff) 40%, var(--app-surface-sunken, transparent));
   color: var(--app-text-muted, var(--n-text-color-3));
+  font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  text-transform: lowercase;
 }
 
 .chat-markdown pre.markdown-code-block[data-code-copy='true'][data-language]::before {
-  padding-right: 56px;
+  padding-right: 68px;
 }
 
 .chat-markdown pre.markdown-code-block code.hljs {
   display: block;
   min-width: max-content;
-  padding: 12px 14px 14px;
+  padding: 12px 14px 13px;
   background: transparent;
   color: var(--app-text-primary, var(--app-text-color, #111827));
-  font-family: 'Fira Code', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
-  font-size: 13px;
-  line-height: 1.68;
+  font-family: 'Cascadia Code', 'JetBrains Mono', 'Fira Code', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: var(--ck-chat-code-font-size, 12px);
+  line-height: 1.6;
 }
 
 .chat-markdown pre.markdown-code-block:not([data-language]) code.hljs {
-  padding-top: 14px;
+  padding-top: 13px;
 }
 
 .chat-markdown pre.markdown-code-block[data-code-copy='true']:not([data-language]) code.hljs {
-  padding-top: 36px;
+  padding-top: 34px;
 }
 
 .chat-markdown table {
   width: 100%;
-  margin: 1em 0;
+  margin: 0.95em 0;
   border-collapse: separate;
   border-spacing: 0;
-  border: 1px solid
-    color-mix(
-      in srgb,
-      var(--app-accent, var(--n-primary-color)) 12%,
-      var(--app-border, var(--n-border-color))
-    );
-  border-radius: 12px;
+  border: 1px solid var(--app-border, var(--n-border-color));
+  border-radius: min(var(--ck-radius, 10px), 8px);
   overflow: hidden;
+  font-size: var(--ck-chat-table-font-size, 12.5px);
 }
 
 .chat-markdown thead {
-  background: color-mix(in srgb, var(--app-accent-soft, transparent) 74%, transparent);
+  background: var(--app-surface-sunken, color-mix(in srgb, var(--app-border) 25%, transparent));
 }
 
 .chat-markdown th,
 .chat-markdown td {
-  padding: 10px 12px;
-  border-bottom: 1px solid
-    color-mix(
-      in srgb,
-      var(--app-accent, var(--n-primary-color)) 8%,
-      var(--app-border, var(--n-border-color))
-    );
+  padding: 7px 11px;
+  border-bottom: 1px solid color-mix(in srgb, var(--app-border, var(--n-border-color)) 78%, transparent);
   text-align: left;
   vertical-align: top;
+}
+
+.chat-markdown tbody tr:hover td {
+  background: color-mix(in srgb, var(--app-surface-hover, transparent) 55%, transparent);
 }
 
 .chat-markdown tbody tr:last-child td {
@@ -357,7 +361,9 @@
 }
 
 .chat-markdown th {
-  font-weight: 700;
+  font-weight: 400;
+  font-size: 0.92em;
+  color: var(--app-text-secondary, var(--n-text-color-2));
 }
 
 .chat-markdown img {
@@ -433,5 +439,5 @@
 }
 
 .chat-markdown .hljs-strong {
-  font-weight: 700;
+  font-weight: 600;
 }

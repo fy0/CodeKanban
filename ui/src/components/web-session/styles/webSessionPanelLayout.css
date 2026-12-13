@@ -412,8 +412,8 @@
   border-radius: 999px;
   font-size: 10px;
   line-height: 16px;
-  background-color: var(--app-plan-soft, #eef2ff);
-  color: var(--app-plan, #6366f1);
+  background-color: color-mix(in srgb, var(--app-text-primary, #111827) 6%, transparent);
+  color: var(--app-text-muted, #64748b);
   transition: all 0.2s ease;
 }
 

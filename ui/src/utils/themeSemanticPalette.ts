@@ -1,5 +1,5 @@
 import type { ThemeSettings } from '@/stores/settings';
-import { darkenColor, hexToRgba, isDarkHex, lightenColor } from './color';
+import { darkenColor, hexToRgba, isDarkHex, lightenColor, pickReadableTextColor } from './color';
 
 export interface ThemeSemanticPalette {
   colorScheme: 'light' | 'dark';
@@ -165,7 +165,7 @@ export function createThemeSemanticPalette(
     accentHover: lightenColor(accent, 0.08),
     accentPressed: darkenColor(accent, 0.12),
     accentSoft: hexToRgba(accent, isDark ? 0.2 : 0.1),
-    accentContrast: isDarkHex(accent) ? '#ffffff' : '#1e1e1e',
+    accentContrast: pickReadableTextColor(accent, '#1e1e1e', '#ffffff'),
     link,
     linkHover: isDark
       ? lightenColor(link, 0.08)
@@ -190,7 +190,10 @@ export function createThemeSemanticPalette(
     successSoft: translucentColor(success, isDark ? 0.16 : 0.12),
     warning,
     warningSoft: translucentColor(warning, isDark ? 0.16 : 0.12),
-    warningContrast: optionalColor(theme.warningContrastColor, isDark ? '#1e1e1e' : '#1f2328'),
+    warningContrast: optionalColor(
+      theme.warningContrastColor,
+      pickReadableTextColor(warning, isDark ? '#1e1e1e' : '#1f2328', '#ffffff')
+    ),
     error,
     errorSoft: translucentColor(error, isDark ? 0.16 : 0.12),
     info,

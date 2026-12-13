@@ -970,11 +970,25 @@
                   "
                   class="timeline-intro"
                 >
-                  <span class="timeline-intro-badge">
-                    {{ getAgentDisplayName(currentSession.agent) }}
-                  </span>
-                  <div class="timeline-intro-title">{{ t('webSession.readyTitle') }}</div>
-                  <div class="timeline-intro-text">{{ t('webSession.readyDescription') }}</div>
+                  <span
+                    class="timeline-intro-mark"
+                    aria-hidden="true"
+                    v-html="getAgentIcon(currentSession.agent)"
+                  ></span>
+                  <div class="timeline-intro-title">
+                    {{ getProjectName(props.projectId) || getAgentDisplayName(currentSession.agent) }}
+                  </div>
+                  <div class="timeline-intro-meta">
+                    <span class="timeline-intro-agent">{{
+                      getAgentDisplayName(currentSession.agent)
+                    }}</span>
+                    <template v-if="currentSession.cwd">
+                      <span class="timeline-intro-sep" aria-hidden="true">·</span>
+                      <span class="timeline-intro-cwd" :title="currentSession.cwd">{{
+                        currentSession.cwd
+                      }}</span>
+                    </template>
+                  </div>
                 </div>
 
                 <div
@@ -2580,6 +2594,146 @@
                         <div class="composer-settings-popover-tip">
                           {{ activeCallTimeoutPopoverTip }}
                         </div>
+                        <div class="composer-display-prefs">
+                          <div class="composer-display-prefs-head">
+                            <span>{{ t('webSession.appearanceStyleTitle') }}</span>
+                            <div class="composer-display-preset-chips">
+                              <button
+                                type="button"
+                                class="composer-display-chip"
+                                :class="{ 'is-active': isPureClassicChatLayout }"
+                                @click="applyChatLayoutPreset('classic')"
+                              >
+                                {{ t('webSession.appearancePresetClassic') }}
+                              </button>
+                              <button
+                                type="button"
+                                class="composer-display-chip"
+                                :class="{ 'is-active': isHybridClassicChatLayout }"
+                                @click="applyChatLayoutPreset('hybrid')"
+                              >
+                                {{ t('webSession.appearancePresetHybrid') }}
+                              </button>
+                              <button
+                                type="button"
+                                class="composer-display-chip"
+                                :class="{ 'is-active': isModernFloatingSmallChatLayout }"
+                                @click="applyChatLayoutPreset('modern')"
+                              >
+                                {{ t('webSession.appearancePresetModern') }}
+                              </button>
+                            </div>
+                          </div>
+                          <div class="composer-display-pref-row">
+                            <span>{{ t('webSession.appearanceMessageStyle') }}</span>
+                            <div class="composer-display-seg">
+                              <button
+                                type="button"
+                                :aria-pressed="chatLayoutTokens.messageStyle === 'card'"
+                                @click="updateChatLayoutOption({ messageStyle: 'card' })"
+                              >
+                                {{ t('webSession.appearanceMessageCard') }}
+                              </button>
+                              <button
+                                type="button"
+                                :aria-pressed="chatLayoutTokens.messageStyle === 'editorial'"
+                                @click="updateChatLayoutOption({ messageStyle: 'editorial' })"
+                              >
+                                {{ t('webSession.appearanceMessageClean') }}
+                              </button>
+                            </div>
+                          </div>
+                          <div class="composer-display-pref-row">
+                            <span>{{ t('webSession.appearanceTabStyle') }}</span>
+                            <div class="composer-display-seg">
+                              <button
+                                type="button"
+                                :aria-pressed="chatLayoutTokens.tabStyle === 'classic'"
+                                @click="updateChatLayoutOption({ tabStyle: 'classic' })"
+                              >
+                                {{ t('webSession.appearanceTabClassic') }}
+                              </button>
+                              <button
+                                type="button"
+                                :aria-pressed="chatLayoutTokens.tabStyle === 'modern'"
+                                @click="updateChatLayoutOption({ tabStyle: 'modern' })"
+                              >
+                                {{ t('webSession.appearanceTabModern') }}
+                              </button>
+                            </div>
+                          </div>
+                          <div class="composer-display-pref-row">
+                            <span>{{ t('webSession.appearanceComposerStyle') }}</span>
+                            <div class="composer-display-seg">
+                              <button
+                                type="button"
+                                :aria-pressed="chatLayoutTokens.composerStyle === 'docked'"
+                                @click="updateChatLayoutOption({ composerStyle: 'docked' })"
+                              >
+                                {{ t('webSession.appearanceComposerDocked') }}
+                              </button>
+                              <button
+                                type="button"
+                                :aria-pressed="chatLayoutTokens.composerStyle === 'floating'"
+                                @click="updateChatLayoutOption({ composerStyle: 'floating' })"
+                              >
+                                {{ t('webSession.appearanceComposerFloating') }}
+                              </button>
+                            </div>
+                          </div>
+                          <div class="composer-display-pref-row">
+                            <span>{{ t('webSession.appearanceChatWidth') }}</span>
+                            <div class="composer-display-seg">
+                              <button
+                                type="button"
+                                :aria-pressed="chatLayoutTokens.chatWidth === 'full'"
+                                @click="updateChatLayoutOption({ chatWidth: 'full' })"
+                              >
+                                {{ t('webSession.appearanceChatWidthFull') }}
+                              </button>
+                              <button
+                                type="button"
+                                :aria-pressed="chatLayoutTokens.chatWidth === 'constrained'"
+                                @click="updateChatLayoutOption({ chatWidth: 'constrained' })"
+                              >
+                                {{ t('webSession.appearanceChatWidthConstrained') }}
+                              </button>
+                            </div>
+                          </div>
+                          <div class="composer-display-pref-row">
+                            <span>{{ t('webSession.appearanceChatTextSize') }}</span>
+                            <div class="composer-display-seg">
+                              <button
+                                type="button"
+                                :aria-pressed="chatLayoutTokens.chatTextSize === 'large'"
+                                @click="updateChatLayoutOption({ chatTextSize: 'large' })"
+                              >
+                                {{ t('webSession.appearanceChatTextLarge') }}
+                              </button>
+                              <button
+                                type="button"
+                                :aria-pressed="chatLayoutTokens.chatTextSize === 'small'"
+                                @click="updateChatLayoutOption({ chatTextSize: 'small' })"
+                              >
+                                {{ t('webSession.appearanceChatTextSmall') }}
+                              </button>
+                            </div>
+                          </div>
+                          <div class="composer-display-pref-row">
+                            <span>{{ t('webSession.appearanceRadius') }}</span>
+                            <div class="composer-display-seg composer-display-seg--quad">
+                              <button
+                                v-for="radiusOption in [0, 4, 8, 12]"
+                                :key="radiusOption"
+                                type="button"
+                                :aria-pressed="chatLayoutTokens.radius === radiusOption"
+                                @click="updateChatLayoutOption({ radius: radiusOption })"
+                              >
+                                {{ radiusOption }}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
                       </div>
                     </n-popover>
                   </div>
@@ -3678,6 +3832,13 @@ import { useResponsive } from '@/composables/useResponsive';
 import { projectApi, systemApi } from '@/api/project';
 import { useProjectStore } from '@/stores/project';
 import { useSettingsStore } from '@/stores/settings';
+import { useAppearanceStore } from '@/stores/appearance';
+import {
+  CHAT_LAYOUT_PRESETS,
+  matchesChatLayoutPreset,
+  type ChatLayoutPresetId,
+} from '@/themes/chatLayoutPresets';
+import type { LayoutTokens } from '@/themes/core';
 import { useDeveloperConfigStore } from '@/stores/developerConfig';
 import {
   isWebSessionMessageDeliveryError,
@@ -4150,6 +4311,23 @@ const webSessionStore = useWebSessionStore();
 const { connectionState: webSessionConnectionState } = storeToRefs(webSessionStore);
 const projectStore = useProjectStore();
 const settingsStore = useSettingsStore();
+const appearanceStore = useAppearanceStore();
+const chatLayoutTokens = computed(() => appearanceStore.resolved.layout);
+const isPureClassicChatLayout = computed(() =>
+  matchesChatLayoutPreset(chatLayoutTokens.value, 'classic')
+);
+const isHybridClassicChatLayout = computed(() =>
+  matchesChatLayoutPreset(chatLayoutTokens.value, 'hybrid')
+);
+const isModernFloatingSmallChatLayout = computed(() =>
+  matchesChatLayoutPreset(chatLayoutTokens.value, 'modern')
+);
+function updateChatLayoutOption(patch: Partial<LayoutTokens>) {
+  appearanceStore.updateLayout(patch);
+}
+function applyChatLayoutPreset(preset: ChatLayoutPresetId) {
+  appearanceStore.updateLayout(CHAT_LAYOUT_PRESETS[preset]);
+}
 const route = useRoute();
 const router = useRouter();
 const dialog = useDialog();
@@ -16675,17 +16853,17 @@ function joinSessionHoverParts(parts: Array<string | null | undefined>) {
 function getSidebarSessionAccentColor(tone: ReturnType<typeof getWebSessionSidebarTone>): string {
   switch (tone) {
     case 'working':
-      return '#8b5cf6';
+      return activeTheme.value.workingColor || '#8b5cf6';
     case 'approval':
       return approvalColors.value.accent;
     case 'plan_approval':
       return planApprovalColors.value.accent;
     case 'completion':
-      return '#10b981';
+      return activeTheme.value.completionColor || '#10b981';
     case 'idle':
       return '#9ca3af';
     case 'error':
-      return '#f04438';
+      return activeTheme.value.errorColor || '#f04438';
     default:
       return 'rgba(15, 23, 42, 0.08)';
   }

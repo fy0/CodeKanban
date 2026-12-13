@@ -2569,7 +2569,7 @@ defineExpose({
 
 .branch-filter-item.active {
   color: var(--app-accent, var(--n-color-primary, #3b82f6));
-  font-weight: 600;
+  font-weight: 400;
 }
 
 .branch-filter-item::after {
@@ -2713,7 +2713,7 @@ defineExpose({
   color: var(--app-accent, rgba(29, 78, 216, 0.92));
   font-size: 10px;
   line-height: 16px;
-  font-weight: 600;
+  font-weight: 400;
   letter-spacing: 0.02em;
 }
 

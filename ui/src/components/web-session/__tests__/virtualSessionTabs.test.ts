@@ -78,6 +78,26 @@ describe('adaptive virtual session tabs', () => {
     expect(widths().length).toBeLessThanOrEqual(11);
   });
 
+  it('keeps uniform slot spacing without phantom gaps when rendering two short tabs', async () => {
+    await create(
+      'session-1',
+      [
+        { id: 'session-0', title: 'master 终端' },
+        { id: 'session-1', title: 'master 终端' },
+      ],
+      900
+    );
+    const wrappers = wrapper.findAll('.virtual-tab-wrapper');
+    expect(wrappers).toHaveLength(2);
+    expect((wrappers[0]!.element as HTMLElement).style.width).toBe('200px');
+    expect((wrappers[1]!.element as HTMLElement).style.width).toBe('200px');
+    expect((wrappers[0]!.element as HTMLElement).style.transform).toBe('translateX(0px)');
+    expect((wrappers[1]!.element as HTMLElement).style.transform).toBe('translateX(200px)');
+    const tabs = wrapper.findAll('.n-tabs-tab');
+    expect(tabs).toHaveLength(2);
+    expect(tabs[1]!.classes()).toContain('n-tabs-tab--active');
+  });
+
   it('keeps the active tab visible after the viewport or tab count changes its width', async () => {
     const viewport = await create('session-2', items.slice(0, 3), 600);
     await resize(viewport, 400);

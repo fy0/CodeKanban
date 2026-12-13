@@ -176,13 +176,23 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   max-width: 100%;
-  padding: 4px 0;
+  padding: 4px 8px;
+  margin-left: -8px;
   border: 0;
+  border-radius: 7px;
   background: transparent;
-  color: inherit;
+  color: var(--app-text-secondary, inherit);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.reasoning-summary-toggle:hover {
+  background: var(--app-surface-hover, rgba(15, 23, 42, 0.04));
+  color: var(--app-text-primary, inherit);
 }
 
 .reasoning-summary.is-plain {
@@ -261,14 +271,18 @@ onBeforeUnmount(() => {
   /* Wide `pre` runs scroll inside the frame instead of stretching the column. */
   overflow: auto;
   max-width: 100%;
-  margin: 6px 0 2px 16px;
-  padding: 8px 12px;
-  border: 1px solid color-mix(in srgb, var(--n-border-color) 78%, transparent);
-  border-radius: 6px;
+  margin: 6px 0 4px 10px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--app-border, var(--n-border-color)) 72%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--app-accent, var(--n-primary-color)) 45%, var(--app-border, #d0d5dd));
+  border-radius: 0 8px 8px 0;
   background: var(
     --app-surface-sunken,
     color-mix(in srgb, var(--app-surface-color, #fff) 78%, #111827 6%)
   );
+  color: var(--app-text-secondary, inherit);
+  font-size: 12.5px;
+  line-height: 1.6;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   overflow-wrap: anywhere;

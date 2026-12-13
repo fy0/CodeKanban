@@ -1,3 +1,7 @@
+import { getContrastRatio as contrastRatio } from '../utils/color';
+
+export { contrastRatio };
+
 /** Data-only theme API. No DOM, Vue, network, CSS evaluation or user code execution. */
 export const THEME_SCHEMA_VERSION = 1 as const;
 export const MAX_THEME_BYTES = 64 * 1024;
@@ -11,7 +15,7 @@ export type ColorKey = (typeof COLOR_KEYS)[number];
 export type Palette = Record<ColorKey, string>;
 export type Mode = 'light' | 'dark' | 'system';
 export type Scheme = Exclude<Mode, 'system'>;
-export type BuiltinDesign = 'classic' | 'studio' | 'forge' | 'tide';
+export type BuiltinDesign = 'classic' | 'studio' | 'forge' | 'tide' | 'aether';
 /** Additional names are CSS namespaces supplied by trusted build-time plugins. */
 export type Design = BuiltinDesign | (string & {});
 export interface LayoutTokens {
@@ -30,6 +34,11 @@ export interface LayoutTokens {
   texture: 'none' | 'grid' | 'ruled';
   headingFont: 'sans' | 'serif' | 'mono';
   borderWidth: number;
+  composerStyle: 'docked' | 'floating';
+  chatWidth: 'full' | 'constrained';
+  chatTextSize: 'small' | 'large';
+  messageStyle: 'card' | 'editorial';
+  tabStyle: 'classic' | 'modern';
 }
 export interface ThemeManifest {
   schemaVersion: 1;
@@ -62,15 +71,17 @@ export interface AppearanceState {
   overrides: Record<string, ThemeOverride>;
 }
 export const DEFAULT_LAYOUT: LayoutTokens = {
-  navigation: 'original', radius: 6, spacing: 16, font: 'system', fontSize: 14,
+  navigation: 'original', radius: 4, spacing: 16, font: 'system', fontSize: 14,
   lineHeight: 1.65, sidebarWidth: 208, contentWidth: 1200, density: 'comfortable',
   panelStyle: 'flat', motion: 'full',
   material: 'solid', texture: 'none', headingFont: 'sans', borderWidth: 1,
+  composerStyle: 'docked', chatWidth: 'full', chatTextSize: 'large',
+  messageStyle: 'card', tabStyle: 'classic',
 };
 export const FONT_STACKS: Record<LayoutTokens['font'], string> = {
-  system: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif',
-  humanist: 'Optima, Candara, "Noto Sans", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif',
-  mono: '"SFMono-Regular", Consolas, "Liberation Mono", "Noto Sans Mono CJK SC", "Microsoft YaHei", monospace',
+  system: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif',
+  humanist: 'Optima, Candara, "Noto Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif',
+  mono: '"Cascadia Code", "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", "Microsoft YaHei UI", monospace',
 };
 const ID = /^[a-z][a-z0-9-]{1,47}$/;
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -85,6 +96,10 @@ const ENUMS: Record<string, readonly string[]> = {
   motion: ['full', 'reduced'],
   material: ['solid', 'glass', 'paper'], texture: ['none', 'grid', 'ruled'],
   headingFont: ['sans', 'serif', 'mono'],
+  composerStyle: ['docked', 'floating'], chatWidth: ['full', 'constrained'],
+  chatTextSize: ['small', 'large'],
+  messageStyle: ['card', 'editorial'],
+  tabStyle: ['classic', 'modern'],
 };
 function record(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label}: expected an object`);
@@ -256,13 +271,4 @@ export function ensureContrast(foreground: string, background: string, minimum =
   }
   // Some backgrounds cannot reach the requested ratio; return the highest possible contrast.
   return target;
-}
-
-export function contrastRatio(a: string, b: string): number {
-  function luminance(hex: string) {
-    const rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-    return rgb[0]! * 0.2126 + rgb[1]! * 0.7152 + rgb[2]! * 0.0722;
-  }
-  const la = luminance(a), lb = luminance(b);
-  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }

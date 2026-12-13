@@ -81,6 +81,45 @@ export function isDarkHex(hex: string): boolean {
   return luminance < 0.5;
 }
 
+export function getRelativeLuminance(hex: string): number | null {
+  const normalized = normalizeHex(hex);
+  if (!normalized) {
+    return null;
+  }
+
+  const channels = [0, 2, 4].map(offset => {
+    const channel = parseInt(normalized.slice(offset, offset + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+
+  return channels[0]! * 0.2126 + channels[1]! * 0.7152 + channels[2]! * 0.0722;
+}
+
+export function getContrastRatio(hexA: string, hexB: string): number {
+  const luminanceA = getRelativeLuminance(hexA);
+  const luminanceB = getRelativeLuminance(hexB);
+  if (luminanceA === null || luminanceB === null) {
+    return 1;
+  }
+  const lighter = Math.max(luminanceA, luminanceB);
+  const darker = Math.min(luminanceA, luminanceB);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+export function pickReadableTextColor(
+  backgroundHex: string,
+  darkColor = '#1e1e1e',
+  lightColor = '#ffffff'
+): string {
+  const luminance = getRelativeLuminance(backgroundHex);
+  if (luminance === null) {
+    return isDarkHex(backgroundHex) ? lightColor : darkColor;
+  }
+  return getContrastRatio(lightColor, backgroundHex) >= getContrastRatio(darkColor, backgroundHex)
+    ? lightColor
+    : darkColor;
+}
+
 export function getReadableTextColor(hex: string): string {
   return isDarkHex(hex) ? '#FFFFFFD9' : '#000000E0';
 }

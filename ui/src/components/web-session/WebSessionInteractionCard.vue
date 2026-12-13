@@ -67,7 +67,9 @@ watch(
   overflow: hidden;
   background: var(--app-surface-raised, #fff);
   border: 1px solid var(--app-border, #e3e3e3);
-  border-radius: var(--ck-radius, 12px);
+  border-left: 3px solid var(--interaction-accent);
+  border-radius: min(var(--ck-radius, 10px), 12px);
+  box-shadow: 0 2px 10px var(--app-shadow-subtle, rgba(15, 23, 42, 0.05));
   color: var(--app-text-primary, inherit);
 }
 .interaction-card:is(.state-waiting, .state-submitting) {
@@ -98,11 +100,11 @@ watch(
 .interaction-header h3 {
   margin: 0;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
 }
 .interaction-status {
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 400;
   color: var(--interaction-accent);
 }
 .interaction-time {

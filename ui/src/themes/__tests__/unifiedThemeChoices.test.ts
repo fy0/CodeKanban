@@ -37,6 +37,7 @@ describe('flat theme choices', () => {
     const choices = buildUnifiedThemeChoices(themes, THEME_PRESETS, {}, true);
     expect(choices.length).toBe(themes.length + THEME_PRESETS.length);
     expect(new Set(choices.map(choice => choice.key)).size).toBe(choices.length);
+    expect(choices.some(choice => choice.key === 'theme:aether')).toBe(true);
     expect(choices.some(choice => choice.key === 'theme:studio')).toBe(true);
     expect(choices.some(choice => choice.key === 'preset:dark')).toBe(true);
     expect(choices.map(choice => choice.label)).toEqual(

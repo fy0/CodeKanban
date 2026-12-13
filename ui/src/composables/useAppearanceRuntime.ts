@@ -19,6 +19,11 @@ export function useAppearanceRuntime(): void {
     root.dataset.material = layout.material;
     root.dataset.texture = layout.texture;
     root.dataset.headingFont = layout.headingFont;
+    root.dataset.composerStyle = layout.composerStyle;
+    root.dataset.chatWidth = layout.chatWidth;
+    root.dataset.chatTextSize = layout.chatTextSize;
+    root.dataset.messageStyle = layout.messageStyle;
+    root.dataset.tabStyle = layout.tabStyle;
     const vars = {
       '--ck-radius': `${layout.radius}px`, '--ck-spacing': `${layout.spacing}px`,
       '--ck-border-width': `${layout.borderWidth}px`,

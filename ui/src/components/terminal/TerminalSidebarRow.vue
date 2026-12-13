@@ -267,16 +267,21 @@ onBeforeUnmount(closeMenu);
 }
 
 .terminal-sidebar-title {
-  color: var(--app-text-primary, var(--app-text-color, #111827));
+  color: var(--app-text-secondary, var(--app-text-color, #374151));
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 400;
+}
+
+.terminal-sidebar-item:hover .terminal-sidebar-title,
+.terminal-sidebar-item.is-active .terminal-sidebar-title {
+  color: var(--app-text-primary, var(--app-text-color, #111827));
 }
 
 .terminal-sidebar-agent-name {
   flex-shrink: 1;
   color: var(--app-text-muted, var(--n-text-color-3));
-  font-size: 10px;
-  font-weight: 500;
+  font-size: 10.5px;
+  font-weight: 400;
 }
 
 .terminal-sidebar-trailing-slot {
@@ -296,8 +301,8 @@ onBeforeUnmount(closeMenu);
 .terminal-sidebar-activity-time {
   padding-right: 2px;
   color: var(--app-text-muted, var(--n-text-color-3));
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 10.5px;
+  font-weight: 400;
   line-height: 1;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;

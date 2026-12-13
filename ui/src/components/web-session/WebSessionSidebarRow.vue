@@ -210,7 +210,7 @@ onBeforeUnmount(clearLongPressTimer);
 
 <style scoped>
 .session-sidebar-item {
-  --session-sidebar-outline: #4f8ff7;
+  --session-sidebar-outline: var(--app-accent, #4f8ff7);
   box-sizing: border-box;
   width: 100%;
   min-height: var(--session-sidebar-row-height, 34px);
@@ -219,7 +219,7 @@ onBeforeUnmount(clearLongPressTimer);
   gap: 3px;
   padding: 0 4px 0 0;
   border: 1px solid color-mix(in srgb, var(--app-border, var(--n-border-color)) 48%, transparent);
-  border-radius: 6px;
+  border-radius: min(var(--ck-radius, 4px), 6px);
   background: var(--app-surface, var(--app-surface-color, #fff));
   box-shadow: 0 1px 3px var(--app-shadow-subtle, rgba(15, 23, 42, 0.06));
   text-align: left;
@@ -227,9 +227,9 @@ onBeforeUnmount(clearLongPressTimer);
   cursor: pointer;
   -webkit-touch-callout: none;
   transition:
-    background-color 0.18s ease,
-    border-color 0.18s ease,
-    box-shadow 0.18s ease;
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .session-sidebar-item:hover {
@@ -336,11 +336,16 @@ onBeforeUnmount(clearLongPressTimer);
 .session-sidebar-item-title {
   min-width: 0;
   font-size: var(--session-sidebar-title-font-size, 12px);
-  font-weight: 600;
-  color: var(--app-text-primary, var(--app-text-color, #111827));
+  font-weight: 400;
+  color: var(--app-text-secondary, var(--app-text-color, #374151));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.session-sidebar-item:hover .session-sidebar-item-title,
+.session-sidebar-item.is-active .session-sidebar-item-title {
+  color: var(--app-text-primary, var(--app-text-color, #111827));
 }
 
 .session-sidebar-search-match {
@@ -348,7 +353,7 @@ onBeforeUnmount(clearLongPressTimer);
   margin-left: 4px;
   color: var(--n-text-color-3);
   font-size: 10px;
-  font-weight: 500;
+  font-weight: 400;
   white-space: nowrap;
 }
 
@@ -359,7 +364,7 @@ onBeforeUnmount(clearLongPressTimer);
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 400;
   color: var(--n-text-color-3);
 }
 
@@ -437,8 +442,8 @@ onBeforeUnmount(clearLongPressTimer);
   grid-area: 1 / 1;
   padding-right: 2px;
   color: var(--n-text-color-3);
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 10.5px;
+  font-weight: 400;
   line-height: 1;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -526,7 +531,7 @@ onBeforeUnmount(clearLongPressTimer);
 }
 
 .session-sidebar-idle {
-  background: var(--app-surface, var(--app-surface-color, #fff));
+  background: transparent;
 }
 
 .session-sidebar-error {

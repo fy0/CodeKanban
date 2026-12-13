@@ -9,7 +9,7 @@
           :class="{ active: activeTab === 'terminal' }"
           @click="activateTab('terminal')"
         >
-          <n-icon size="16">
+          <n-icon size="15">
             <TerminalOutline />
           </n-icon>
           <span class="tab-label">{{ t('nav.terminal') }}</span>
@@ -21,7 +21,7 @@
           :class="{ active: activeTab === 'web' }"
           @click="activateTab('web')"
         >
-          <n-icon size="16">
+          <n-icon size="15">
             <ChatbubblesOutline />
           </n-icon>
           <span class="tab-label">{{ t('nav.webSession') }}</span>
@@ -36,7 +36,7 @@
           :disabled="changesTabDisabled"
           @click="activateTab('changes')"
         >
-          <n-icon size="16">
+          <n-icon size="15">
             <GitBranchOutline />
           </n-icon>
           <span class="tab-label">{{ t('nav.changes') }}</span>
@@ -69,7 +69,7 @@
           :class="{ active: activeTab === 'files' }"
           @click="activateTab('files')"
         >
-          <n-icon size="16">
+          <n-icon size="15">
             <FolderOpenOutline />
           </n-icon>
           <span class="tab-label">{{ t('nav.files') }}</span>
@@ -981,9 +981,9 @@ if (typeof window !== 'undefined') {
   align-items: center;
   justify-content: space-between;
   padding: 0 12px;
-  height: 44px;
-  min-height: 44px;
-  max-height: 44px;
+  height: 46px;
+  min-height: 46px;
+  max-height: 46px;
   box-sizing: border-box;
   border-bottom: 1px solid var(--app-border);
   background-color: var(--app-surface);
@@ -993,6 +993,7 @@ if (typeof window !== 'undefined') {
 
 .tab-list {
   display: flex;
+  align-items: center;
   gap: 4px;
 }
 
@@ -1005,31 +1006,47 @@ if (typeof window !== 'undefined') {
 .tab-item {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 6px 12px;
-  border: none;
-  border-radius: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: min(var(--ck-radius, 6px), 6px);
   background: transparent;
   color: var(--app-text-secondary);
   font-size: 13px;
+  font-weight: 400;
+  line-height: 1;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.tab-item :deep(.n-icon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 1;
 }
 
 @media (min-width: 1024px) {
   .tab-header {
-    height: 44px;
+    height: 46px;
   }
 
   .tab-item {
-    padding: 4px 12px;
+    padding: 0 12px;
   }
 }
 
 .tab-item:disabled {
   color: var(--app-text-muted);
   cursor: not-allowed;
-  opacity: 0.6;
+  opacity: 0.52;
 }
 
 .tab-item:hover {
@@ -1044,8 +1061,9 @@ if (typeof window !== 'undefined') {
 
 .tab-item.active {
   background-color: var(--app-accent-soft);
+  border-color: color-mix(in srgb, var(--app-accent) 18%, transparent);
   color: var(--app-accent);
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .tab-item:focus-visible {
@@ -1054,6 +1072,9 @@ if (typeof window !== 'undefined') {
 }
 
 .tab-label {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
   white-space: nowrap;
 }
 
@@ -1063,12 +1084,26 @@ if (typeof window !== 'undefined') {
   justify-content: center;
   min-width: 18px;
   height: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
-  background-color: var(--app-accent);
-  color: var(--app-accent-contrast);
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background-color: var(--app-surface-sunken);
+  color: var(--app-text-secondary);
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 400;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.changes-summary-badge > span {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+
+.tab-item.active .tab-badge {
+  background-color: color-mix(in srgb, var(--app-accent) 16%, var(--app-surface));
+  color: var(--app-accent);
 }
 
 .session-summary-badge {

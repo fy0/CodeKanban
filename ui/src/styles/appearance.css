@@ -45,8 +45,8 @@ html[data-customized='true'] .n-config-provider {
   gap: 10px;
   padding: 0 5px 24px;
   font-size: 17px;
-  font-weight: 750;
-  letter-spacing: -0.6px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   color: var(--app-text-primary);
   text-decoration: none;
   white-space: nowrap;
@@ -115,7 +115,7 @@ html[data-customized='true'] .n-config-provider {
 .ck-shell-nav nav a.is-active {
   color: var(--app-accent);
   background: var(--app-accent-soft);
-  font-weight: 600;
+  font-weight: 400;
 }
 .ck-shell-nav-footer {
   margin-top: auto;
@@ -148,7 +148,7 @@ html[data-customized='true'] .n-config-provider {
 }
 .ck-shell-breadcrumb strong {
   color: var(--app-text-primary);
-  font-weight: 550;
+  font-weight: 400;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -292,8 +292,8 @@ html[data-customized='true'] .n-config-provider {
   grid-template-rows: var(--ck-shell-header) 1fr;
   grid-template-areas: 'header' 'content';
 }
-/* Common presentation hooks across the six route views and their business panels. */
-html[data-customized='true'] :is(.general-settings-page, .branch-page, .user-guide-page),
+/* Common presentation hooks across the route views and their business panels. */
+html[data-customized='true'] :is(.general-settings-page, .branch-page),
 html[data-customized='true']:not([data-interface='studio']) .project-browser--page {
   max-width: var(--ck-content-width);
   padding: calc(var(--ck-spacing) * 1.5);
@@ -329,8 +329,7 @@ html[data-customized='true'] .settings-layout {
   gap: calc(var(--ck-spacing) * 1.5);
 }
 html[data-customized='true'] .settings-card-shell > .n-card,
-html[data-customized='true'] .branch-list > .n-card,
-html[data-customized='true'] .user-guide-page .n-card {
+html[data-customized='true'] .branch-list > .n-card {
   border-radius: var(--ck-radius);
   box-shadow: var(--ck-panel-shadow);
 }
@@ -351,25 +350,339 @@ html[data-customized='true'] .web-session-panel {
   --web-session-plan-approval-bg: var(--app-plan-approval-soft);
   --web-session-plan-approval-border: var(--app-plan-approval);
 }
-html[data-customized='true'] .web-session-panel .timeline-list {
-  max-width: var(--ck-content-width);
-  width: 100%;
-  margin-inline: auto;
-}
 html[data-customized='true'] .web-session-panel .timeline-item {
   line-height: var(--ck-line-height);
 }
 html[data-customized='true'] .web-session-panel .timeline-intro-title {
-  letter-spacing: -0.6px;
+  letter-spacing: -0.025em;
 }
-html[data-customized='true'] .web-session-panel .composer-input-shell {
-  border-radius: var(--ck-radius);
-  border-color: var(--app-border);
-  box-shadow: var(--ck-panel-shadow);
+
+/* Independent chat layout & typography tokens (available on Classic and every other theme). */
+html[data-chat-text-size='small'] {
+  --ck-chat-font-size: 13.5px;
+  --ck-chat-line-height: 1.64;
+  --ck-chat-h1-size: 1.32em;
+  --ck-chat-h2-size: 1.18em;
+  --ck-chat-h3-size: 1.08em;
+  --ck-chat-code-font-size: 12px;
+  --ck-chat-table-font-size: 12.5px;
 }
-html[data-customized='true'] .web-session-panel .composer-input-shell:focus-within {
-  border-color: var(--app-accent);
-  box-shadow: 0 0 0 2px var(--app-accent-soft);
+html[data-chat-text-size='large'] {
+  --ck-chat-font-size: 15px;
+  --ck-chat-line-height: 1.72;
+  --ck-chat-h1-size: 1.44em;
+  --ck-chat-h2-size: 1.26em;
+  --ck-chat-h3-size: 1.12em;
+  --ck-chat-code-font-size: 13px;
+  --ck-chat-table-font-size: 13.5px;
+}
+html[data-chat-text-size='large'] .web-session-panel .timeline-item {
+  margin-bottom: 22px;
+}
+html[data-chat-text-size='large'] .web-session-panel .timeline-raw-text {
+  font-size: 13px;
+}
+html[data-chat-text-size='large'] .web-session-panel .timeline-item.kind-user .item-bubble {
+  padding: 11px 16px;
+}
+
+html[data-chat-width='full'] .web-session-panel .timeline-list {
+  max-width: none;
+  width: 100%;
+  margin-inline: 0;
+  padding: 34px 24px 28px;
+}
+html[data-chat-width='full'] .web-session-panel .timeline-item.kind-user .item-bubble {
+  max-width: min(920px, 86%);
+}
+html[data-chat-width='constrained'] .web-session-panel .timeline-list {
+  max-width: min(var(--ck-content-width, 1200px), 860px);
+  width: 100%;
+  margin-inline: auto;
+  padding: 22px 26px 32px;
+}
+html[data-chat-width='constrained'] .web-session-panel .timeline-item.kind-user .item-bubble {
+  max-width: min(720px, 84%);
+}
+
+html[data-composer-style='docked'] .web-session-panel .composer:not(.is-mobile) {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--app-border, var(--n-border-color));
+  border-radius: 0;
+  background: var(--app-surface, var(--app-surface-color, #fff));
+  box-shadow: none;
+  padding: 8px 10px;
+}
+html[data-composer-style='docked'] .web-session-panel .composer:not(.is-mobile):focus-within {
+  border-top-color: color-mix(
+    in srgb,
+    var(--app-accent, var(--n-primary-color)) 52%,
+    var(--app-border, var(--n-border-color))
+  );
+  box-shadow: none;
+}
+html[data-composer-style='docked'][data-chat-width='constrained']
+  .web-session-panel
+  .composer:not(.is-mobile)
+  > :is(.composer-config, .draft-attachments, .pending-inputs, .scheduled-inputs, .composer-input-shell, .composer-footer) {
+  width: 100%;
+  max-width: min(var(--ck-content-width, 1200px), 860px);
+  margin-inline: auto;
+}
+html[data-composer-style='floating'] .web-session-panel .composer:not(.is-mobile) {
+  margin: 0 auto 12px;
+  border: 1px solid var(--app-border, var(--n-border-color));
+  border-radius: min(var(--ck-radius, 10px), 12px);
+  background: var(--app-surface-raised, var(--app-surface-color, #fff));
+  box-shadow: 0 2px 14px var(--app-shadow-subtle, rgba(15, 23, 42, 0.06));
+  padding: 8px 12px 9px;
+}
+html[data-composer-style='floating'][data-chat-width='constrained']
+  .web-session-panel
+  .composer:not(.is-mobile) {
+  width: min(var(--ck-content-width, 1200px), 860px, calc(100% - 28px));
+}
+html[data-composer-style='floating'][data-chat-width='full']
+  .web-session-panel
+  .composer:not(.is-mobile) {
+  width: calc(100% - 28px);
+  max-width: none;
+}
+html[data-composer-style='floating'] .web-session-panel .composer-mode-switch {
+  padding: 2px;
+  border-radius: min(var(--ck-radius, 6px), 7px);
+  border: 1px solid var(--app-border, var(--n-border-color));
+  background: var(--app-surface-sunken, rgba(15, 23, 42, 0.04));
+}
+html[data-composer-style='floating'] .web-session-panel .composer-mode-switch .n-button[aria-pressed] {
+  min-width: 48px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: min(calc(var(--ck-radius, 6px) - 2px), 5px) !important;
+  border-color: transparent !important;
+  background-color: transparent;
+  color: var(--app-text-secondary);
+  font-weight: 400;
+}
+html[data-composer-style='floating']
+  .web-session-panel
+  .composer-mode-switch
+  .n-button[aria-pressed]
+  .n-button__border,
+html[data-composer-style='floating']
+  .web-session-panel
+  .composer-mode-switch
+  .n-button[aria-pressed]
+  .n-button__state-border {
+  display: none;
+}
+html[data-composer-style='floating'] .web-session-panel .composer-mode-switch .n-button[aria-pressed='false']:hover,
+html[data-composer-style='floating'] .web-session-panel .composer-mode-switch .n-button[aria-pressed='false']:focus-visible {
+  color: var(--app-text-primary);
+  background-color: color-mix(in srgb, var(--app-surface-raised, #fff) 55%, transparent);
+}
+html[data-composer-style='floating'] .web-session-panel .composer-mode-switch .n-button[aria-pressed='true'] {
+  color: var(--app-text-primary);
+  background-color: var(--app-surface-raised, #fff);
+  box-shadow: 0 1px 2px var(--app-shadow-subtle, rgba(15, 23, 42, 0.08));
+}
+html[data-composer-style='floating'][data-color-scheme='dark']
+  .web-session-panel
+  .composer-mode-switch
+  .n-button[aria-pressed='true'] {
+  background-color: color-mix(in srgb, white 10%, var(--app-surface-raised, #1a1e29));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+html[data-composer-style='floating'] .web-session-panel .composer-mode-switch .n-button[aria-pressed='true']:hover,
+html[data-composer-style='floating'] .web-session-panel .composer-mode-switch .n-button[aria-pressed='true']:focus-visible,
+html[data-composer-style='floating'] .web-session-panel .composer-mode-switch .n-button[aria-pressed='true']:active {
+  background-color: var(--app-surface-raised, #fff);
+  color: var(--app-accent);
+}
+html[data-composer-style='floating'][data-color-scheme='dark']
+  .web-session-panel
+  .composer-mode-switch
+  .n-button[aria-pressed='true']:hover,
+html[data-composer-style='floating'][data-color-scheme='dark']
+  .web-session-panel
+  .composer-mode-switch
+  .n-button[aria-pressed='true']:focus-visible,
+html[data-composer-style='floating'][data-color-scheme='dark']
+  .web-session-panel
+  .composer-mode-switch
+  .n-button[aria-pressed='true']:active {
+  background-color: color-mix(in srgb, white 13%, var(--app-surface-raised, #1a1e29));
+  color: var(--app-accent);
+}
+
+/* Quiet inline completion footer in modern borderless editorial flow. */
+html[data-message-style='editorial'] .web-session-panel .live-card.phase-done {
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--app-border, var(--n-border-color)) 82%, transparent);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 10px 2px 4px;
+}
+html[data-message-style='editorial'] .web-session-panel .live-card.phase-done::before,
+html[data-message-style='editorial'] .web-session-panel .live-card.phase-done .live-orb::after {
+  display: none;
+}
+html[data-message-style='editorial'] .web-session-panel .live-card.phase-done:hover {
+  box-shadow: none;
+  background: transparent;
+}
+html[data-message-style='editorial'] .web-session-panel .live-card.phase-done .live-orb {
+  width: 7px;
+  height: 7px;
+  box-shadow: none;
+  animation: none;
+}
+html[data-message-style='editorial'] .web-session-panel .live-card.phase-done .live-title {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--app-text-secondary);
+}
+
+/* Message presentation style: Classic framed cards vs Modern borderless editorial flow. */
+html[data-message-style='card'] .web-session-panel .timeline-scroll {
+  background:
+    radial-gradient(
+      circle at top right,
+      color-mix(in srgb, var(--app-accent, var(--n-primary-color)) 8%, transparent),
+      transparent 26%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--app-accent, var(--n-primary-color)) 2%, var(--app-canvas, #f7f8fa)),
+      var(--app-surface, var(--app-surface-color, #fff))
+    );
+}
+html[data-message-style='card'] .web-session-panel .timeline-item .item-bubble {
+  max-width: min(860px, 88%);
+  width: auto;
+  border: 1px solid
+    color-mix(in srgb, var(--app-accent, var(--n-primary-color)) 11%, var(--app-border, var(--n-border-color)));
+  border-radius: min(calc(var(--ck-radius, 4px) * 2), 10px);
+  background: var(--app-surface-raised, var(--app-surface-color, #fff));
+  padding: 14px 16px;
+}
+html[data-message-style='card'][data-chat-width='full']
+  .web-session-panel
+  .timeline-item:not(.kind-user)
+  .item-bubble {
+  width: 100%;
+  max-width: none;
+}
+html[data-message-style='card'] .web-session-panel .timeline-item.kind-user .item-bubble {
+  padding: 12px 15px;
+  background: color-mix(
+    in srgb,
+    var(--app-accent, var(--n-primary-color)) 10%,
+    var(--app-surface-raised, #fff)
+  );
+  border-color: color-mix(
+    in srgb,
+    var(--app-accent, var(--n-primary-color)) 22%,
+    var(--app-border, var(--n-border-color))
+  );
+  border-radius: min(calc(var(--ck-radius, 4px) * 2), 10px);
+  border-top-right-radius: min(var(--ck-radius, 4px), 6px);
+  box-shadow: none;
+}
+html[data-message-style='card'][data-chat-text-size='large']
+  .web-session-panel
+  .timeline-item.kind-user
+  .item-bubble {
+  padding: 13px 16px;
+}
+html[data-message-style='card'] .web-session-panel .tool-card {
+  border-color: color-mix(
+    in srgb,
+    var(--app-accent, var(--n-primary-color)) 14%,
+    var(--app-border, var(--n-border-color))
+  );
+  border-radius: min(calc(var(--ck-radius, 4px) * 1.5), 8px);
+  background: color-mix(
+    in srgb,
+    var(--app-surface-raised, #fff) 94%,
+    var(--app-accent, var(--n-primary-color)) 6%
+  );
+}
+html[data-message-style='card'] .web-session-panel .timeline-activity-display-row.mode-card {
+  border-color: color-mix(in srgb, var(--app-info, #14b8a6) 32%, var(--app-border, transparent));
+  border-radius: min(calc(var(--ck-radius, 4px) * 1.5), 8px);
+  background: color-mix(
+    in srgb,
+    var(--app-surface-raised, #fff) 90%,
+    var(--app-info, #14b8a6) 10%
+  );
+}
+html[data-message-style='card'] .web-session-panel .chat-markdown :not(pre) > code {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--app-info, var(--n-info-color, #2563eb));
+  font-size: 0.92em;
+}
+html[data-message-style='card'] .web-session-panel .chat-markdown h2 {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+html[data-message-style='card'] .web-session-panel .chat-markdown pre.markdown-code-block {
+  border-radius: min(calc(var(--ck-radius, 4px) * 1.5), 8px);
+}
+
+/* Tab presentation style: Classic card tabs + centered short indicator + solid accent badges vs Modern minimal tabs. */
+html[data-tab-style='classic'] .recent-projects .recent-projects-header {
+  --recent-projects-header-height: 44px;
+}
+html[data-tab-style='classic'] .workspace-tab-view > .tab-header {
+  height: 44px;
+  min-height: 44px;
+  max-height: 44px;
+}
+html[data-tab-style='classic'] .workspace-tab-view > .tab-header .tab-item {
+  border-radius: min(var(--ck-radius, 4px), 6px);
+}
+html[data-tab-style='classic'] .workspace-tab-view > .tab-header .tab-item.active {
+  border-color: transparent;
+  font-weight: 400;
+  box-shadow: none;
+}
+html[data-tab-style='classic']
+  .workspace-tab-view
+  > .tab-header
+  .tab-badge:not(.session-summary-badge):not(.changes-summary-badge) {
+  border-radius: 9px;
+  background-color: var(--app-accent);
+  color: var(--app-accent-contrast);
+  font-weight: 400;
+}
+html[data-tab-style='modern']
+  .panel-header
+  .virtual-session-tabs
+  .n-tabs
+  .n-tabs-nav--card-type
+  .n-tabs-tab {
+  padding: 0 7px 0 10px;
+  border-color: transparent;
+  font-size: 12.5px;
+}
+html[data-tab-style='modern']
+  .panel-header
+  .virtual-session-tabs
+  .n-tabs
+  .n-tabs-nav--card-type
+  .n-tabs-tab--active::after {
+  bottom: 0;
+  left: 6px;
+  right: 6px;
+  width: auto;
 }
 html[data-customized='true'] :is(.file-manager-toolbar, .git-changes-toolbar) {
   background: var(--app-surface);
@@ -457,7 +770,7 @@ html:not([data-interface='classic']) .login-card {
 }
 .ck-login-brand {
   font-size: 17px;
-  font-weight: 750;
+  font-weight: 600;
   margin-bottom: 100px;
   color: var(--app-accent);
 }
@@ -512,7 +825,7 @@ html[data-interface='forge'] .ck-login-story h2 {
   font-size: 16px;
   line-height: 1.4;
   margin: 0 0 6px;
-  font-weight: 650;
+  font-weight: 600;
 }
 .ck-studio-heading p:not(.ck-eyebrow) {
   font-size: 12px;
@@ -637,6 +950,7 @@ html[data-interface='forge'] .ck-login-story h2 {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  font-weight: 400;
 }
 .ck-theme-caption > span {
   flex-shrink: 0;
@@ -659,7 +973,7 @@ html[data-interface='forge'] .ck-login-story h2 {
 }
 .ck-studio-subtle strong {
   color: var(--app-text-secondary);
-  font-weight: 550;
+  font-weight: 400;
 }
 .ck-setting-group {
   padding: 8px 0 12px;
@@ -672,7 +986,7 @@ html[data-interface='forge'] .ck-login-story h2 {
 }
 .ck-setting-label h3 {
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
   margin: 0 0 5px;
 }
 .ck-setting-label p {
@@ -705,6 +1019,82 @@ html[data-interface='forge'] .ck-login-story h2 {
   background: var(--app-surface);
   color: var(--app-accent);
   box-shadow: 0 1px 4px var(--app-shadow-subtle);
+}
+.ck-segmented--compact {
+  max-width: none;
+}
+.ck-segmented--compact button {
+  padding: 5px 10px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.ck-chat-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.ck-chat-preset-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 9px;
+  background: var(--app-surface-sunken);
+  color: var(--app-text-primary);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.ck-chat-preset-btn strong {
+  font-size: 12.5px;
+  font-weight: 400;
+}
+.ck-chat-preset-btn span {
+  font-size: 11px;
+  color: var(--app-text-muted);
+}
+.ck-chat-preset-btn:hover {
+  border-color: var(--app-accent);
+}
+.ck-chat-preset-btn[aria-pressed='true'] {
+  border-color: var(--app-accent);
+  background: var(--app-accent-soft);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--app-accent) 28%, transparent);
+}
+.ck-chat-preset-btn[aria-pressed='true'] strong {
+  color: var(--app-accent);
+}
+.ck-chat-option-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.ck-chat-option-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.ck-chat-option-field--wide {
+  grid-column: 1 / -1;
+}
+.ck-chat-option-label {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--app-text-secondary);
+}
+@container (max-width: 620px) {
+  .ck-chat-presets,
+  .ck-chat-option-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .ck-form-grid {
   display: grid;
@@ -763,7 +1153,7 @@ html[data-interface='forge'] .ck-login-story h2 {
 }
 .ck-color-group h4 {
   font-size: 11px;
-  font-weight: 550;
+  font-weight: 400;
   color: var(--app-text-muted);
   margin: 0 0 10px;
 }
@@ -953,7 +1343,7 @@ html[data-interface='forge'] .ck-login-story h2 {
   .ck-shell.has-chrome .project-workspace {
     height: 100dvh;
   }
-  html[data-customized='true'] :is(.general-settings-page, .branch-page, .user-guide-page),
+  html[data-customized='true'] :is(.general-settings-page, .branch-page),
   html[data-customized='true']:not([data-interface='studio']) .project-browser--page {
     padding: 18px 14px;
   }

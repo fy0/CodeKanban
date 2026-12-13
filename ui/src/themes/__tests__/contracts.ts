@@ -28,15 +28,43 @@ export function themeContractCases(input: unknown[]): ContractCase[] {
     rejects(() => core.ensureContrast('#112233', '#FFFFFF', 22));
   });
   test('built-in designs preserve navigation and use their own visual tokens', () => {
-    equal(builtin.map(t => t.id), ['classic', 'studio', 'forge', 'tide']);
+    equal(builtin.map(t => t.id), ['classic', 'studio', 'forge', 'tide', 'aether']);
     ok(builtin.every(t => t.layout?.navigation === 'original'));
-    equal(builtin.slice(1).map(t => t.layout?.material), ['solid', 'solid', 'solid']);
-    equal(builtin.slice(1).map(t => t.layout?.texture), ['none', 'grid', 'none']);
-    equal(builtin.slice(1).map(t => t.layout?.headingFont), ['sans', 'mono', 'sans']);
+    equal(builtin.slice(1).map(t => t.layout?.material), ['solid', 'solid', 'solid', 'solid']);
+    equal(builtin.slice(1).map(t => t.layout?.texture), ['none', 'grid', 'none', 'none']);
+    equal(builtin.slice(1).map(t => t.layout?.headingFont), ['sans', 'mono', 'sans', 'sans']);
   });
   test('legacy v1 themes inherit material defaults without migration', () => {
     const t = core.resolveTheme('classic', builtin, 'light');
     equal(t.layout.material, 'solid'); equal(t.layout.borderWidth, 1);
+    equal(t.layout.radius, 4);
+    equal(t.layout.composerStyle, 'docked'); equal(t.layout.chatWidth, 'full'); equal(t.layout.chatTextSize, 'large');
+    equal(t.layout.messageStyle, 'card'); equal(t.layout.tabStyle, 'classic');
+  });
+  test('chat and workspace style options are independently overridable and validated', () => {
+    const classicModern = core.resolveTheme('classic', builtin, 'light', {
+      layout: {
+        composerStyle: 'floating',
+        chatWidth: 'constrained',
+        chatTextSize: 'small',
+        messageStyle: 'editorial',
+        tabStyle: 'modern',
+      },
+    });
+    equal(classicModern.layout.composerStyle, 'floating');
+    equal(classicModern.layout.chatWidth, 'constrained');
+    equal(classicModern.layout.chatTextSize, 'small');
+    equal(classicModern.layout.messageStyle, 'editorial');
+    equal(classicModern.layout.tabStyle, 'modern');
+    const aetherDefault = core.resolveTheme('aether', builtin, 'light');
+    equal(aetherDefault.layout.composerStyle, 'floating');
+    equal(aetherDefault.layout.chatWidth, 'constrained');
+    equal(aetherDefault.layout.chatTextSize, 'small');
+    equal(aetherDefault.layout.messageStyle, 'editorial');
+    equal(aetherDefault.layout.tabStyle, 'modern');
+    for (const key of ['composerStyle', 'chatWidth', 'chatTextSize', 'messageStyle', 'tabStyle']) {
+      rejects(() => core.validateLayout({ [key]: 'expression(alert(1))' }));
+    }
   });
   test('material, texture and typography are inherited and independently overridable', () => {
     const t = core.resolveTheme('studio', builtin, 'light', { layout: { material: 'paper', texture: 'ruled', headingFont: 'serif', borderWidth: 1.5 } });

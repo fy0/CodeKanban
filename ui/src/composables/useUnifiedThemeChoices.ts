@@ -3,7 +3,8 @@ import { THEME_PRESETS, type ThemePreset } from '@/constants/themes';
 import { useAppearanceStore } from '@/stores/appearance';
 import { useSettingsStore } from '@/stores/settings';
 import { toLegacyTheme } from '@/themes/adapter';
-import { resolveTheme, type ThemeManifest, type ThemeOverride } from '@/themes/core';
+import { resolveTheme, type Mode, type ThemeManifest, type ThemeOverride } from '@/themes/core';
+import { isDarkHex } from '@/utils/color';
 import { useLocale } from './useLocale';
 
 export interface UnifiedThemeChoice {
@@ -128,5 +129,19 @@ export function useUnifiedThemeChoices() {
     activateUnifiedThemeChoice(key, choices.value, appearance, settings);
   }
 
-  return { choices, selectedKey, select };
+  const currentMode = computed<Mode>(() => {
+    if (!appearance.isClassic) return appearance.mode;
+    if (settings.followSystemTheme) return 'system';
+    return isDarkHex(settings.activeTheme.bodyColor) ? 'dark' : 'light';
+  });
+
+  function changeMode(mode: Mode): void {
+    if (appearance.isClassic) {
+      if (mode === 'system') settings.toggleFollowSystemTheme(true);
+      else settings.selectPreset(mode);
+    }
+    appearance.setMode(mode);
+  }
+
+  return { choices, selectedKey, select, currentMode, changeMode };
 }

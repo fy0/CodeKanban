@@ -104,21 +104,21 @@ const naiveTheme = computed(() => (isDarkTheme.value ? darkTheme : null));
 
 // 使用提取的主题配置函数，简化 App.vue 代码
 const themeOverrides = computed<GlobalThemeOverrides>(() => {
+  const layout = appearance.resolved.layout;
   const base = createThemeOverrides(
     theme.value,
     resolvedTextColor.value,
     inputBorderColor.value,
-    inputBorderHoverColor.value
+    inputBorderHoverColor.value,
+    layout.radius
   );
   if (!appearance.customized) return base;
-  const layout = appearance.resolved.layout;
   return {
     ...base,
     common: {
       ...base.common,
       fontFamily: FONT_STACKS[layout.font],
       fontSize: `${layout.fontSize}px`,
-      borderRadius: `${layout.radius}px`,
       heightSmall: layout.density === 'compact' ? '26px' : '28px',
       heightMedium: layout.density === 'compact' ? '30px' : '34px',
       heightLarge: layout.density === 'compact' ? '36px' : '40px',
@@ -255,17 +255,42 @@ const cssVarsToSet = computed(() => ({
   '--n-info-color': semanticPalette.value.info,
 }));
 
+let themeSwitchFrameA: number | null = null;
+let themeSwitchFrameB: number | null = null;
+let lastAppliedThemeKey = '';
+
 watch(
   cssVarsToSet,
   vars => {
     if (typeof document !== 'undefined') {
       const root = document.documentElement;
+      const nextThemeKey = `${appearance.themeId}:${semanticPalette.value.colorScheme}`;
+      const shouldFreezeTransitions =
+        lastAppliedThemeKey !== '' && lastAppliedThemeKey !== nextThemeKey;
+      lastAppliedThemeKey = nextThemeKey;
+
+      if (shouldFreezeTransitions && typeof window !== 'undefined') {
+        if (themeSwitchFrameA !== null) window.cancelAnimationFrame(themeSwitchFrameA);
+        if (themeSwitchFrameB !== null) window.cancelAnimationFrame(themeSwitchFrameB);
+        root.classList.add('ck-theme-switching');
+      }
+
       root.dataset.colorScheme = semanticPalette.value.colorScheme;
       root.style.colorScheme = semanticPalette.value.colorScheme;
       root.style.backgroundColor = semanticPalette.value.canvas;
       Object.entries(vars).forEach(([key, value]) => {
         root.style.setProperty(key, value ?? '');
       });
+
+      if (shouldFreezeTransitions && typeof window !== 'undefined') {
+        themeSwitchFrameA = window.requestAnimationFrame(() => {
+          themeSwitchFrameB = window.requestAnimationFrame(() => {
+            root.classList.remove('ck-theme-switching');
+            themeSwitchFrameA = null;
+            themeSwitchFrameB = null;
+          });
+        });
+      }
     }
   },
   { immediate: true, deep: true }
@@ -327,6 +352,11 @@ watch(canLoadProtectedContent, value => {
 onBeforeUnmount(() => {
   webSessionStore.emitter.off('web-session:created', recordSessionActivity);
   webSessionStore.emitter.off('web-session:message-sent', recordSessionActivity);
+  if (typeof window !== 'undefined') {
+    if (themeSwitchFrameA !== null) window.cancelAnimationFrame(themeSwitchFrameA);
+    if (themeSwitchFrameB !== null) window.cancelAnimationFrame(themeSwitchFrameB);
+    document.documentElement.classList.remove('ck-theme-switching');
+  }
   if (mediaQuery && handleChange) {
     mediaQuery.removeEventListener('change', handleChange);
   }
@@ -372,6 +402,12 @@ watch(
 </template>
 
 <style>
+html.ck-theme-switching *,
+html.ck-theme-switching *::before,
+html.ck-theme-switching *::after {
+  transition: none !important;
+}
+
 .n-layout-toggle-button {
   --n-toggle-button-color: var(--app-surface-color, var(--n-card-color, #ffffff));
   --n-toggle-button-border: 1px solid var(--n-border-color, rgba(255, 255, 255, 0.2));

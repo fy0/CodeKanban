@@ -93,7 +93,7 @@
       </div>
       <div class="mobile-workspace-header-actions">
         <LanguageSwitcher />
-        <ThemeSwitcher :quick-toggle-on-click="false" trigger="click" />
+        <ThemeSwitcher />
         <n-button quaternary size="small" @click="goToSettings">
           <template #icon>
             <n-icon><SettingsOutline /></n-icon>
@@ -838,9 +838,9 @@ watch(showEditDialog, value => {
 
 .project-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 16px;
-  margin-top: 24px;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 14px;
+  margin-top: 20px;
 }
 
 .project-grid-item {
@@ -857,11 +857,19 @@ watch(showEditDialog, value => {
 
 .project-card {
   cursor: pointer;
+  border-radius: min(var(--ck-radius, 12px), 14px);
+  border: 1px solid var(--app-border, #e0e0e0);
   transition:
-    transform 0.22s var(--project-browser-switch-ease),
-    box-shadow 0.22s var(--project-browser-switch-ease),
-    border-color 0.22s var(--project-browser-switch-ease),
-    background 0.22s var(--project-browser-switch-ease);
+    transform 0.2s var(--project-browser-switch-ease),
+    box-shadow 0.2s var(--project-browser-switch-ease),
+    border-color 0.2s var(--project-browser-switch-ease),
+    background 0.2s var(--project-browser-switch-ease);
+}
+
+.project-card:hover {
+  border-color: color-mix(in srgb, var(--app-accent, #4f46e5) 45%, var(--app-border, #e0e0e0));
+  box-shadow: 0 8px 24px var(--app-shadow-subtle, rgba(15, 23, 42, 0.08));
+  transform: translateY(-2px);
 }
 
 .project-card.is-current {

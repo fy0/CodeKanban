@@ -5,11 +5,6 @@ import {
   useUnifiedThemeChoices,
   type UnifiedThemeChoice,
 } from '@/composables/useUnifiedThemeChoices';
-import { isSupportedThemePreset } from '@/constants/themes';
-import {
-  createThemeMaintenanceWarningController,
-  createThemeSelectionController,
-} from '@/utils/themeMaintenanceWarning';
 import { NAlert, NButton, NCollapse, NCollapseItem, NModal, useDialog } from 'naive-ui';
 import { useAppearanceStore, MAX_APPEARANCE_BYTES } from '@/stores/appearance';
 import { useSettingsStore } from '@/stores/settings';
@@ -21,9 +16,13 @@ import {
   type AppearanceState,
   type ColorKey,
   type LayoutTokens,
-  type Mode,
 } from '@/themes/core';
 import { isDarkHex } from '@/utils/color';
+import {
+  CHAT_LAYOUT_PRESETS,
+  matchesChatLayoutPreset,
+  type ChatLayoutPresetId,
+} from '@/themes/chatLayoutPresets';
 import { getRegisteredThemes } from '@/themes/registry';
 import AppearanceSlot from './AppearanceSlot.vue';
 
@@ -31,40 +30,14 @@ const titleId = useId();
 const appearance = useAppearanceStore();
 const settings = useSettingsStore();
 const dialog = useDialog();
-const { t, locale } = useLocale();
-const { choices, selectedKey, select } = useUnifiedThemeChoices();
+const { locale } = useLocale();
+const { choices, selectedKey, select, currentMode, changeMode } = useUnifiedThemeChoices();
 const en = computed(() => locale.value.startsWith('en'));
 const text = (zh: string, english: string) => (en.value ? english : zh);
 const selectedLabel = computed(
   () =>
     choices.value.find(choice => choice.key === selectedKey.value)?.label ||
     appearance.selected.name
-);
-const maintenance = createThemeMaintenanceWarningController({
-  t: key => t(key),
-  warning: options => {
-    dialog.warning(options);
-  },
-});
-const selectionController = createThemeSelectionController({
-  getCurrentPresetId: () =>
-    appearance.isClassic && !settings.customTheme ? settings.currentPresetId : '',
-  isFollowSystemTheme: () => settings.followSystemTheme,
-  selectPreset: id => settings.selectPreset(id),
-  toggleFollowSystemTheme: enabled => settings.toggleFollowSystemTheme(enabled),
-  confirmPresetThemeChange: maintenance.confirmPresetThemeChange,
-  confirmFollowSystemEnable: maintenance.confirmFollowSystemEnable,
-  shouldConfirmPresetThemeChange: id => !isSupportedThemePreset(id),
-  shouldConfirmFollowSystemEnable: () => false,
-});
-const currentMode = computed<Mode>(() =>
-  appearance.isClassic
-    ? settings.followSystemTheme
-      ? 'system'
-      : isDarkHex(settings.activeTheme.bodyColor)
-        ? 'dark'
-        : 'light'
-    : appearance.mode
 );
 const colors = computed(() => appearance.resolved.palette);
 const layout = computed(() => appearance.resolved.layout);
@@ -121,15 +94,6 @@ function safe(action: () => void) {
     error.value = cause instanceof Error ? cause.message : String(cause);
   }
 }
-function changeMode(mode: Mode) {
-  safe(() => {
-    if (appearance.isClassic) {
-      if (mode === 'system') settings.toggleFollowSystemTheme(true);
-      else settings.selectPreset(mode);
-    }
-    appearance.setMode(mode);
-  });
-}
 function setColor(key: ColorKey, event: Event) {
   safe(() =>
     appearance.updateColor(appearance.scheme, key, (event.target as HTMLInputElement).value)
@@ -139,6 +103,15 @@ function changeLayout(key: keyof LayoutTokens, event: Event, numeric = false) {
   const value = (event.target as HTMLInputElement).value;
   safe(() => appearance.updateLayout({ [key]: numeric ? Number(value) : value }));
 }
+function setLayoutTokens(patch: Partial<LayoutTokens>) {
+  safe(() => appearance.updateLayout(patch));
+}
+function applyChatPreset(preset: ChatLayoutPresetId) {
+  setLayoutTokens(CHAT_LAYOUT_PRESETS[preset]);
+}
+const isPureClassicPreset = computed(() => matchesChatLayoutPreset(layout.value, 'classic'));
+const isHybridClassicPreset = computed(() => matchesChatLayoutPreset(layout.value, 'hybrid'));
+const isModernFloatingSmallPreset = computed(() => matchesChatLayoutPreset(layout.value, 'modern'));
 function resetCurrentCustomization() {
   safe(() => {
     appearance.resetOverrides();
@@ -147,18 +120,11 @@ function resetCurrentCustomization() {
     }
   });
 }
-async function chooseTheme(key: string) {
-  if (!key.startsWith('preset:')) {
-    safe(() => select(key));
+function chooseTheme(key: string) {
+  if (selectedKey.value === key) {
     return;
   }
-  error.value = '';
-  try {
-    if (selectedKey.value !== key)
-      await selectionController.selectPresetWithConfirmation(key.slice(7));
-  } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause);
-  }
+  safe(() => select(key));
 }
 function cardStyle(choice: UnifiedThemeChoice) {
   return {
@@ -370,7 +336,7 @@ watch(
           :key="option"
           type="button"
           :aria-pressed="currentMode === option"
-          @click="changeMode(option)"
+          @click="safe(() => changeMode(option))"
         >
           {{
             option === 'light'
@@ -380,6 +346,219 @@ watch(
                 : text('系统', 'System')
           }}
         </button>
+      </div>
+    </div>
+    <div class="ck-setting-group">
+      <div class="ck-setting-label">
+        <h3>{{ text('工作区与对话风格自定义', 'Workspace & chat style customization') }}</h3>
+        <p>
+          {{
+            text(
+              'Classic 默认保持纯粹原版，下面每一项都可独立开启或关闭，自由混搭经典与现代风格。',
+              'Classic stays true to the original UI by default. Mix classic and modern traits independently below.'
+            )
+          }}
+        </p>
+      </div>
+      <div class="ck-chat-presets">
+        <button
+          type="button"
+          class="ck-chat-preset-btn"
+          :aria-pressed="isPureClassicPreset"
+          @click="applyChatPreset('classic')"
+        >
+          <strong>{{ text('原版经典', 'Pure Classic') }}</strong>
+          <span>{{
+            text(
+              '卡片消息 · 经典标签 · 贴底宽屏大字 · 4px 方正',
+              'Card messages · Classic tabs · Docked full L · 4px'
+            )
+          }}</span>
+        </button>
+        <button
+          type="button"
+          class="ck-chat-preset-btn"
+          :aria-pressed="isHybridClassicPreset"
+          @click="applyChatPreset('hybrid')"
+        >
+          <strong>{{ text('经典混搭', 'Classic + Clean Chat') }}</strong>
+          <span>{{
+            text(
+              '保留经典壳体与贴底大字 · 仅对话用无框排版',
+              'Classic chrome & docked L · Borderless messages'
+            )
+          }}</span>
+        </button>
+        <button
+          type="button"
+          class="ck-chat-preset-btn"
+          :aria-pressed="isModernFloatingSmallPreset"
+          @click="applyChatPreset('modern')"
+        >
+          <strong>{{ text('现代悬浮', 'Modern Floating') }}</strong>
+          <span>{{
+            text(
+              '无框消息 · 极简标签 · 悬浮限宽小字 · 10px',
+              'Editorial · Minimal tabs · Floating centered S · 10px'
+            )
+          }}</span>
+        </button>
+      </div>
+      <div class="ck-chat-option-grid">
+        <div class="ck-chat-option-field">
+          <span class="ck-chat-option-label">{{ text('消息样式', 'Message style') }}</span>
+          <div
+            class="ck-segmented ck-segmented--compact"
+            role="group"
+            :aria-label="text('消息样式', 'Message style')"
+          >
+            <button
+              type="button"
+              :aria-pressed="layout.messageStyle === 'card'"
+              @click="setLayoutTokens({ messageStyle: 'card' })"
+            >
+              {{ text('经典卡片', 'Card') }}
+            </button>
+            <button
+              type="button"
+              :aria-pressed="layout.messageStyle === 'editorial'"
+              @click="setLayoutTokens({ messageStyle: 'editorial' })"
+            >
+              {{ text('现代无框', 'Borderless') }}
+            </button>
+          </div>
+        </div>
+        <div class="ck-chat-option-field">
+          <span class="ck-chat-option-label">{{ text('标签栏样式', 'Tab style') }}</span>
+          <div
+            class="ck-segmented ck-segmented--compact"
+            role="group"
+            :aria-label="text('标签栏样式', 'Tab style')"
+          >
+            <button
+              type="button"
+              :aria-pressed="layout.tabStyle === 'classic'"
+              @click="setLayoutTokens({ tabStyle: 'classic' })"
+            >
+              {{ text('经典方框', 'Classic') }}
+            </button>
+            <button
+              type="button"
+              :aria-pressed="layout.tabStyle === 'modern'"
+              @click="setLayoutTokens({ tabStyle: 'modern' })"
+            >
+              {{ text('现代极简', 'Modern') }}
+            </button>
+          </div>
+        </div>
+        <div class="ck-chat-option-field">
+          <span class="ck-chat-option-label">{{ text('输入框样式', 'Composer style') }}</span>
+          <div
+            class="ck-segmented ck-segmented--compact"
+            role="group"
+            :aria-label="text('输入框样式', 'Composer style')"
+          >
+            <button
+              type="button"
+              :aria-pressed="layout.composerStyle === 'docked'"
+              @click="setLayoutTokens({ composerStyle: 'docked' })"
+            >
+              {{ text('贴底输入框', 'Docked') }}
+            </button>
+            <button
+              type="button"
+              :aria-pressed="layout.composerStyle === 'floating'"
+              @click="setLayoutTokens({ composerStyle: 'floating' })"
+            >
+              {{ text('悬浮输入框', 'Floating') }}
+            </button>
+          </div>
+        </div>
+        <div class="ck-chat-option-field">
+          <span class="ck-chat-option-label">{{ text('对话宽度', 'Conversation width') }}</span>
+          <div
+            class="ck-segmented ck-segmented--compact"
+            role="group"
+            :aria-label="text('对话宽度', 'Conversation width')"
+          >
+            <button
+              type="button"
+              :aria-pressed="layout.chatWidth === 'full'"
+              @click="setLayoutTokens({ chatWidth: 'full' })"
+            >
+              {{ text('宽度不限制', 'Full width') }}
+            </button>
+            <button
+              type="button"
+              :aria-pressed="layout.chatWidth === 'constrained'"
+              @click="setLayoutTokens({ chatWidth: 'constrained' })"
+            >
+              {{ text('限制宽度', 'Constrained') }}
+            </button>
+          </div>
+        </div>
+        <div class="ck-chat-option-field">
+          <span class="ck-chat-option-label">{{ text('对话字号', 'Conversation text size') }}</span>
+          <div
+            class="ck-segmented ck-segmented--compact"
+            role="group"
+            :aria-label="text('对话字号', 'Conversation text size')"
+          >
+            <button
+              type="button"
+              :aria-pressed="layout.chatTextSize === 'small'"
+              @click="setLayoutTokens({ chatTextSize: 'small' })"
+            >
+              {{ text('小字 (13.5px)', 'Small (13.5px)') }}
+            </button>
+            <button
+              type="button"
+              :aria-pressed="layout.chatTextSize === 'large'"
+              @click="setLayoutTokens({ chatTextSize: 'large' })"
+            >
+              {{ text('大字 (15px)', 'Large (15px)') }}
+            </button>
+          </div>
+        </div>
+        <div class="ck-chat-option-field ck-chat-option-field--wide">
+          <span class="ck-chat-option-label"
+            >{{ text('圆角快捷切换', 'Corner radius preset') }} ({{ layout.radius }}px)</span
+          >
+          <div
+            class="ck-segmented ck-segmented--compact"
+            role="group"
+            :aria-label="text('圆角快捷切换', 'Corner radius preset')"
+          >
+            <button
+              type="button"
+              :aria-pressed="layout.radius === 0"
+              @click="setLayoutTokens({ radius: 0 })"
+            >
+              {{ text('直角 0px', 'Sharp 0px') }}
+            </button>
+            <button
+              type="button"
+              :aria-pressed="layout.radius === 4"
+              @click="setLayoutTokens({ radius: 4 })"
+            >
+              {{ text('经典方正 4px', 'Classic 4px') }}
+            </button>
+            <button
+              type="button"
+              :aria-pressed="layout.radius === 8"
+              @click="setLayoutTokens({ radius: 8 })"
+            >
+              {{ text('适中 8px', 'Balanced 8px') }}
+            </button>
+            <button
+              type="button"
+              :aria-pressed="layout.radius === 12"
+              @click="setLayoutTokens({ radius: 12 })"
+            >
+              {{ text('柔和 12px', 'Soft 12px') }}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
     <NCollapse class="ck-studio-details" :default-expanded-names="['layout']">
