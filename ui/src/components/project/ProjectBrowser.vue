@@ -50,6 +50,14 @@
       </template>
       <template #extra>
         <n-space align="center">
+          <n-button
+            v-if="latestWorkspaceProjectId"
+            secondary
+            size="small"
+            @click="void goToProject(latestWorkspaceProjectId)"
+          >
+            {{ t('project.returnToWorkspace') }}
+          </n-button>
           <LanguageSwitcher />
           <ThemeSwitcher />
           <n-button quaternary size="small" @click="goToSettings">
@@ -555,7 +563,6 @@ function getProjectCardClass(projectId: string) {
 }
 
 function runMobileWorkspaceProjectSwitch(projectId: string) {
-  projectStore.addRecentProject(projectId);
   emit('mobile-project-select', { projectId });
 }
 
@@ -581,6 +588,10 @@ async function goToProject(id: string) {
 
   await router.push(location);
 }
+
+const latestWorkspaceProjectId = computed(
+  () => projectStore.recentProjects[0]?.id ?? projectStore.projects[0]?.id ?? ''
+);
 
 function goToSettings() {
   void router.push('/settings');
@@ -670,7 +681,7 @@ function confirmDelete(project: Project) {
         await projectStore.deleteProject(project.id);
         message.success(t('message.deleteSuccess'));
         if (project.id === props.currentProjectId) {
-          await router.push({ name: 'projects' });
+          await router.push({ path: '/projects' });
         }
       } catch (error: unknown) {
         const messageText = error instanceof Error ? error.message : t('message.deleteFailed');

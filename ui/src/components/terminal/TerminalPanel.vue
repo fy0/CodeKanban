@@ -585,13 +585,12 @@ function handleProjectSwitchSelect(key: string | number) {
     return;
   }
   if (key === '__open_project_list__') {
-    void router.push({ name: 'projects' });
+    void router.push({ path: '/projects' });
     return;
   }
   if (key === projectIdRef.value || key === '__header__') {
     return;
   }
-  projectStore.addRecentProject(key);
   void router.push({
     name: 'project',
     params: { id: key },

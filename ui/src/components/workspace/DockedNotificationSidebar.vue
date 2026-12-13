@@ -327,7 +327,6 @@ function selectRow(row: TerminalSidebarRowView) {
   }
   // 跨项目：激活对应项目的终端会话并跳转到该项目终端页
   setActiveTab(row.projectId, row.id);
-  projectStore.addRecentProject(row.projectId);
   void router.push({
     name: 'project',
     params: { id: row.projectId },

@@ -7077,7 +7077,6 @@ async function forkTimelineUserMessage(block: WebSessionBlock) {
       throw new Error(t('common.error'));
     }
     if (session.projectId !== props.projectId) {
-      projectStore.addRecentProject(session.projectId);
       await router.push(buildProjectRouteLocation(session.projectId, branch.id));
     } else {
       clearArchivedPreviewSession();
@@ -7129,7 +7128,6 @@ async function handleConfirmMessageEdit() {
     editingUserMessage.value = null;
     messageEditText.value = '';
     if (editing.projectId !== props.projectId) {
-      projectStore.addRecentProject(editing.projectId);
       await router.push(buildProjectRouteLocation(editing.projectId, branch.id));
     } else {
       clearArchivedPreviewSession();
@@ -9235,13 +9233,12 @@ function handleMobileProjectSwitchSelect(key: string | number) {
     return;
   }
   if (key === '__open_project_list__') {
-    void router.push({ name: 'projects' });
+    void router.push({ path: '/projects' });
     return;
   }
   if (key.startsWith('__') || key === props.projectId) {
     return;
   }
-  projectStore.addRecentProject(key);
   void router.push(buildProjectRouteLocation(key));
 }
 
@@ -9503,6 +9500,7 @@ async function handlePiTreeCreated(event: {
     return;
   }
   const targetSessionId = target.id;
+  projectStore.recordSessionActivity(sourceProjectId);
   const sourceStillActive = () =>
     props.projectId === sourceProjectId && currentRealSession.value?.id === sourceSessionId;
   webSessionStore.setDraftText(sourceProjectId, targetSessionId, result.editorText ?? '');
@@ -12977,7 +12975,6 @@ async function handleSidebarSessionSelect(item: CrossProjectSessionItem) {
     }
     if (item.projectId !== props.projectId) {
       webSessionStore.setActiveSession(item.projectId, sessionId);
-      projectStore.addRecentProject(item.projectId);
       await router.push(buildProjectRouteLocation(item.projectId, sessionId));
       return;
     }
@@ -12993,7 +12990,6 @@ async function handleArchivedSidebarSessionSelect(item: CrossProjectSessionItem)
   }
   try {
     if (item.projectId !== props.projectId) {
-      projectStore.addRecentProject(item.projectId);
       await router.push(buildProjectRouteLocation(item.projectId, item.session.id));
       return;
     }
@@ -13378,6 +13374,9 @@ async function handleStartDraftSession(forceAgent?: WebSessionAgent) {
     return;
   }
   const draft = createDraftSession(forceAgent);
+  // Only an explicit new session counts here. Opening an empty project
+  // also creates a draft, and reusing an existing one is just navigation.
+  projectStore.recordSessionActivity(draft.projectId);
   draftAgent.value = draft.agent;
   draftClaudeRuntimeOverride.value = null;
   draftModel.value = draft.model || defaultModelForAgent(draft.agent);
@@ -14173,7 +14172,6 @@ async function handleRetryTimelineUserMessage(item: WebSessionBlock) {
     recordUsedModel(prepared.session);
     recordSubmittedPrompt(item.text, prepared.session.projectId || props.projectId);
     if (prepared.navigateProjectId && isCurrentVisibleSession(prepared.session.id)) {
-      projectStore.addRecentProject(prepared.navigateProjectId);
       await router.push(buildProjectRouteLocation(prepared.navigateProjectId, prepared.session.id));
     }
     if (isCurrentVisibleSession(prepared.session.id)) {
@@ -14203,7 +14201,6 @@ async function continueErroredSession(session: WebSessionSummary) {
   await webSessionStore.sendMessage(prepared.session.id, 'continue', []);
   recordUsedModel(prepared.session);
   if (prepared.navigateProjectId && isCurrentVisibleSession(prepared.session.id)) {
-    projectStore.addRecentProject(prepared.navigateProjectId);
     await router.push(buildProjectRouteLocation(prepared.navigateProjectId, prepared.session.id));
   }
   if (isCurrentVisibleSession(prepared.session.id)) {
@@ -14466,7 +14463,6 @@ async function handleSubmit() {
     recordSubmittedPrompt(draftText, session.projectId || submitProjectId);
     const isCurrentSubmissionSession = isCurrentVisibleSession(session.id);
     if (prepared.navigateProjectId && isCurrentSubmissionSession) {
-      projectStore.addRecentProject(prepared.navigateProjectId);
       await router.push(buildProjectRouteLocation(prepared.navigateProjectId, session.id));
     }
     if (isCurrentSubmissionSession) {
@@ -14561,7 +14557,6 @@ async function handleConfirmScheduledSend() {
     clearComposerDraftAfterSubmit(draftSessionId, submitProjectId);
     const isCurrentSubmissionSession = isCurrentVisibleSession(session.id);
     if (prepared.navigateProjectId && isCurrentSubmissionSession) {
-      projectStore.addRecentProject(prepared.navigateProjectId);
       await router.push(buildProjectRouteLocation(prepared.navigateProjectId, session.id));
     }
     if (isCurrentSubmissionSession) {
@@ -14619,7 +14614,6 @@ async function handleConfirmScheduledPlanExecution() {
       }
     );
     if (prepared.navigateProjectId && isCurrentVisibleSession(prepared.session.id)) {
-      projectStore.addRecentProject(prepared.navigateProjectId);
       await router.push(buildProjectRouteLocation(prepared.navigateProjectId, prepared.session.id));
     }
     handleScheduledSendDialogVisibilityChange(false);
@@ -15534,7 +15528,6 @@ async function handlePlanCardImplement() {
     }
 
     if (prepared.navigateProjectId && isCurrentVisibleSession(targetSession.id)) {
-      projectStore.addRecentProject(prepared.navigateProjectId);
       await router.push(buildProjectRouteLocation(prepared.navigateProjectId, targetSession.id));
     }
     if (isCurrentVisibleSession(targetSession.id)) {
@@ -16808,7 +16801,6 @@ async function performMobileSessionSelection(
       if (!session.archivedAt) {
         webSessionStore.setActiveSession(action.projectId, action.sessionId);
       }
-      projectStore.addRecentProject(action.projectId);
       await router.push(buildProjectRouteLocation(action.projectId, action.sessionId));
     }
   } catch (error) {

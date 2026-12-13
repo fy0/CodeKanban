@@ -112,7 +112,7 @@ describe('project recent ordering', () => {
     markAccessMock.mockResolvedValue(accessedProject);
     clearAccessMock.mockResolvedValue({ ...project, lastAccessedAt: null });
 
-    store.addRecentProject(project.id);
+    store.recordSessionActivity(project.id);
 
     expect(markAccessMock).toHaveBeenCalledWith(project.id);
     expect(store.projects[0].lastAccessedAt).toBeNull();
@@ -127,19 +127,44 @@ describe('project recent ordering', () => {
     expect(store.projects[0].lastAccessedAt).toBeNull();
   });
 
-  it('throttles repeated access writes for the same project', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-05-14T00:00:00.000Z'));
+  it('promotes every new conversation turn, including rapid A → B → A, below pinned projects', async () => {
     const store = useProjectStore();
-    const project = makeProject({ id: 'project-throttle', name: 'Throttle' });
-    markAccessMock.mockResolvedValue(project);
+    store.projects = [
+      makeProject({ id: 'A', name: 'A' }),
+      makeProject({ id: 'B', name: 'B' }),
+      makeProject({
+        id: 'pinned',
+        name: 'Pinned',
+        priority: 1,
+        lastAccessedAt: '2026-05-10T00:00:00.000Z',
+      }),
+    ];
+    let second = 0;
+    markAccessMock.mockImplementation(async (id: string) => ({
+      ...makeProject({ id, name: id }),
+      lastAccessedAt: `2026-05-14T00:00:0${++second}.000Z`,
+    }));
 
-    store.addRecentProject(project.id);
-    store.addRecentProject(project.id);
-    expect(markAccessMock).toHaveBeenCalledTimes(1);
+    for (const id of ['A', 'B', 'A']) {
+      store.recordSessionActivity(id);
+      await Promise.resolve();
+      expect(store.recentProjects[0]?.id).toBe('pinned');
+      expect(store.recentProjects[1]?.id).toBe(id);
+    }
+    expect(markAccessMock).toHaveBeenCalledTimes(3);
+  });
 
-    await vi.advanceTimersByTimeAsync(60_000);
-    store.addRecentProject(project.id);
-    expect(markAccessMock).toHaveBeenCalledTimes(2);
+  it('ignores an older response and preserves unrelated project edits', async () => {
+    const store = useProjectStore();
+    const project = makeProject({ id: 'A', name: 'A' });
+    store.projects = [{ ...project, name: 'Recently renamed' }];
+    const latest = '2026-05-14T00:00:02.000Z';
+    markAccessMock
+      .mockResolvedValueOnce({ ...project, lastAccessedAt: latest })
+      .mockResolvedValueOnce({ ...project, lastAccessedAt: '2026-05-14T00:00:01.000Z' });
+    store.recordSessionActivity('A');
+    store.recordSessionActivity('A');
+    await Promise.resolve();
+    expect(store.projects[0]).toMatchObject({ name: 'Recently renamed', lastAccessedAt: latest });
   });
 });

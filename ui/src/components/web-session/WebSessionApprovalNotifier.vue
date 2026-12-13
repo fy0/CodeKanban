@@ -56,7 +56,6 @@ async function openSessionNotificationTarget(event: WebSessionAIEvent) {
     await openWebSessionNotificationTarget({
       event,
       query: route.query,
-      addRecentProject: projectStore.addRecentProject,
       push: location => router.push(location),
     });
   } catch (error) {

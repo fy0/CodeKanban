@@ -119,7 +119,7 @@ try {
   await check('theme changes synchronize to another real browser tab',async()=>{
     const other=await browser.cdp.page();
     try {
-      await other.navigate(env.origin+'/#/');await other.wait("document.querySelector('.project-browser')");
+      await other.navigate(env.origin+'/#/projects');await other.wait("document.querySelector('.project-browser')");
       await other.evaluate(`${$store('appearance')}.selectTheme('forge')`);await page.wait(`${$store('appearance')}.themeId==='forge'`);
       await appearance('studio');await other.wait(`${$store('appearance')}.themeId==='studio'`);return {bidirectionalStorageEvents:true};
     } finally {await other.close();}
@@ -157,7 +157,7 @@ try {
     await page.click(`.workspace-tab-view > .tab-header .tab-item:nth-child(${n==='files'?4:3})`);
     await page.wait(`document.querySelector(${JSON.stringify(selector)})`);return {mounted:true};
   });
-  for(const [route,selector] of [['/','.project-browser'],['/settings','.general-settings-page'],['/guide','.user-guide-page'],[`/project/${env.project.id}/branches`,'.branch-page']])await check(`production route ${route.includes(env.project.id)?'branches':route}`,async()=>{
+  for(const [route,selector] of [['/projects','.project-browser'],['/settings','.general-settings-page'],['/guide','.user-guide-page'],[`/project/${env.project.id}/branches`,'.branch-page']])await check(`production route ${route.includes(env.project.id)?'branches':route}`,async()=>{
     await page.navigate(env.origin+'/#'+route);await page.wait(`document.querySelector(${JSON.stringify(selector)})`);assert.equal(await page.evaluate('document.documentElement.scrollWidth>innerWidth+1'),false);return {mounted:true};
   });
   await check('mobile workspace mounts and retains navigation at 390px',async()=>{

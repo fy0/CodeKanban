@@ -1,9 +1,6 @@
-export const PROJECT_SIDEBAR_DEFAULT_WIDTH = 240;
-export const PROJECT_SIDEBAR_EXPANDED_MIN_WIDTH = 200;
+export const PROJECT_SIDEBAR_DEFAULT_WIDTH = 168;
+export const PROJECT_SIDEBAR_MIN_WIDTH = 144;
 export const PROJECT_SIDEBAR_MAX_WIDTH = 400;
-export const PROJECT_SIDEBAR_COMPACT_WIDTH = 68;
-// Delay compact mode so narrow widths can keep using wrapped text before switching to icon-only.
-export const PROJECT_SIDEBAR_COMPACT_SNAP_THRESHOLD = 120;
 export const WORKTREE_SIDEBAR_MIN_WIDTH = 240;
 export const WORKTREE_SIDEBAR_DEFAULT_WIDTH = 280;
 export const WORKTREE_SIDEBAR_MAX_WIDTH = 320;
@@ -42,18 +39,22 @@ export function resolveProjectSidebarMaxWidth({
 
   return Math.min(
     PROJECT_SIDEBAR_MAX_WIDTH,
-    Math.max(PROJECT_SIDEBAR_EXPANDED_MIN_WIDTH, Math.round(maxByViewport))
+    Math.max(PROJECT_SIDEBAR_MIN_WIDTH, Math.round(maxByViewport))
   );
 }
 
 export function resolveProjectSidebarDragWidth(storedWidth: number, maxWidth: number) {
   return clampProjectSidebarWidth(
-    PROJECT_SIDEBAR_COMPACT_WIDTH,
-    Math.round(storedWidth),
+    PROJECT_SIDEBAR_MIN_WIDTH,
+    Number.isFinite(storedWidth) ? Math.round(storedWidth) : PROJECT_SIDEBAR_DEFAULT_WIDTH,
     Math.round(maxWidth)
   );
 }
 
-export function isProjectSidebarCompact(width: number) {
-  return Math.round(width) < PROJECT_SIDEBAR_COMPACT_SNAP_THRESHOLD;
+// Map the previous default and minimum once, preserving other user-selected widths.
+export function migrateProjectSidebarWidth(previous: string | null) {
+  const width = Number(previous);
+  if (!previous || width === 240) return PROJECT_SIDEBAR_DEFAULT_WIDTH;
+  if (width === 200) return PROJECT_SIDEBAR_MIN_WIDTH;
+  return resolveProjectSidebarDragWidth(width, PROJECT_SIDEBAR_MAX_WIDTH);
 }

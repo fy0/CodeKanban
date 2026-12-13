@@ -13,6 +13,7 @@ import NotePad from '@/components/notepad/NotePad.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import { useProjectStore } from '@/stores/project';
+import { useWebSessionStore } from '@/stores/webSession';
 import { useResponsive } from '@/composables/useResponsive';
 import { useAiStatusSummary } from '@/composables/useAiStatusSummary';
 import { useWebSessionStatusReconciliation } from '@/composables/useWebSessionStatusReconciliation';
@@ -27,6 +28,13 @@ const appearance = useAppearanceStore();
 useAppearanceRuntime();
 const authStore = useAuthStore();
 const projectStore = useProjectStore();
+const webSessionStore = useWebSessionStore();
+function recordSessionActivity({ projectId }: { projectId: string }) {
+  projectStore.recordSessionActivity(projectId);
+}
+webSessionStore.emitter.on('web-session:created', recordSessionActivity);
+webSessionStore.emitter.on('web-session:message-sent', recordSessionActivity);
+
 const {
   activeTheme: theme,
   followSystemTheme,
@@ -317,6 +325,8 @@ watch(canLoadProtectedContent, value => {
 });
 
 onBeforeUnmount(() => {
+  webSessionStore.emitter.off('web-session:created', recordSessionActivity);
+  webSessionStore.emitter.off('web-session:message-sent', recordSessionActivity);
   if (mediaQuery && handleChange) {
     mediaQuery.removeEventListener('change', handleChange);
   }

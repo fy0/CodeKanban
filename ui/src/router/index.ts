@@ -13,6 +13,7 @@ const router = createRouter({
     },
     {
       path: '/',
+      alias: '/projects',
       name: 'projects',
       component: () => import('@/views/ProjectList.vue'),
     },

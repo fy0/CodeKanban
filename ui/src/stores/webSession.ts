@@ -6080,7 +6080,22 @@ export const useWebSessionStore = defineStore('web-session', () => {
       pending.set(requestId, { resolve, reject, operation: op, sessionId });
     });
     commandSocket.send(JSON.stringify(frame));
-    return promise;
+    const acknowledgement = await promise;
+    // Queued and redirected messages also arrive here, but a draft or a
+    // redirected input undone before dispatch never reaches this point.
+    if (
+      op === 'send' ||
+      op === 'fresh_send' ||
+      op === 'scheduled_now' ||
+      op === 'user_input' ||
+      (op === 'async_user_input' && payload.action !== 'ignored')
+    ) {
+      const projectId = findSessionById(sessionId)?.projectId;
+      if (projectId) {
+        emitter.emit('web-session:message-sent', { projectId, sessionId });
+      }
+    }
+    return acknowledgement;
   }
 
   async function runRuntimeMutationCommand(

@@ -515,9 +515,16 @@ const filteredRecentProjectIds = computed(() => {
   if (!query) {
     return recentProjectIds.value;
   }
-  return recentProjectIds.value.filter(projectId => {
+  const recentSet = new Set(recentProjectIds.value);
+  const allOrderedIds = [
+    ...recentProjectIds.value,
+    ...projectStore.projects
+      .map(project => project.id)
+      .filter(projectId => !recentSet.has(projectId)),
+  ];
+  return allOrderedIds.filter(projectId => {
     const project = projectStore.projects.find(item => item.id === projectId);
-    return [project?.name, project?.path, projectId].some(value =>
+    return [project?.name, project?.path, project?.description, projectId].some(value =>
       value?.toLocaleLowerCase().includes(query)
     );
   });
@@ -641,13 +648,12 @@ function handleProjectSwitchSelect(key: string | number) {
     return;
   }
   if (key === '__open_project_list__') {
-    void router.push({ name: 'projects' });
+    void router.push({ path: '/projects' });
     return;
   }
   if (key === props.projectId || key === '__header__') {
     return;
   }
-  projectStore.addRecentProject(key);
   void router.push({
     name: 'project',
     params: { id: key },

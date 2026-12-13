@@ -7,7 +7,6 @@ import type { EditorPreference } from '@/stores/settings';
 import { gitOperationAvailable } from '@/utils/projectGitCapability';
 
 const DEFAULT_MAX_RECENT_PROJECTS = 10;
-const ACCESS_TOUCH_THROTTLE_MS = 60_000;
 
 // 优先级类型定义：1-5级，数字越大优先级越高
 export type ProjectPriority = 1 | 2 | 3 | 4 | 5;
@@ -23,7 +22,6 @@ export const useProjectStore = defineStore('project', () => {
   const selectedWorktreeId = ref<string | null>(null);
   let projectsFlight: Promise<void> | null = null;
   let projectLoadGeneration = 0;
-  const accessTouchedAt = new Map<string, number>();
 
   const hasProjects = computed(() => projects.value.length > 0);
 
@@ -267,21 +265,21 @@ export const useProjectStore = defineStore('project', () => {
     selectedWorktreeId.value = worktreeId;
   }
 
-  function addRecentProject(projectId: string) {
-    const now = Date.now();
-    const lastTouchedAt = accessTouchedAt.get(projectId) ?? 0;
-    if (now - lastTouchedAt < ACCESS_TOUCH_THROTTLE_MS) {
-      return;
-    }
-    accessTouchedAt.set(projectId, now);
+  // Browsing a project must not reorder it. Each new session or accepted
+  // message counts, even when the user alternates between projects quickly.
+  function recordSessionActivity(projectId: string) {
     void projectApi
       .markAccess(projectId)
       .then(project => {
-        updateProjectInList(project);
+        const current = projects.value.find(item => item.id === projectId);
+        if (!current) {
+          updateProjectInList(project);
+        } else if (getTimestamp(project.lastAccessedAt) > getTimestamp(current.lastAccessedAt)) {
+          updateProjectInList({ ...current, lastAccessedAt: project.lastAccessedAt });
+        }
       })
       .catch(error => {
-        accessTouchedAt.delete(projectId);
-        console.warn('Failed to record project access:', error);
+        console.warn('Failed to record project session activity:', error);
         void fetchProjects({ silent: true });
       });
   }
@@ -355,7 +353,7 @@ export const useProjectStore = defineStore('project', () => {
     syncWorktrees,
     openInExplorer,
     openInEditor,
-    addRecentProject,
+    recordSessionActivity,
     removeRecentProject,
     getProjectPriority,
     updateProjectInList,

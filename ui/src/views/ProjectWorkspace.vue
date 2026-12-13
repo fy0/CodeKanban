@@ -15,18 +15,13 @@
           <div class="project-sidebar">
             <RecentProjects
               :current-project-id="currentProjectId"
-              :compact="isProjectSidebarCompact"
               @edit-current="openProjectEditDialog"
-              @show-terminal="showTerminalTab"
             />
           </div>
         </aside>
         <div
           class="project-sidebar-resizer"
-          :class="{
-            'is-dragging': isProjectSidebarResizing,
-            'is-compact': isProjectSidebarCompact,
-          }"
+          :class="{ 'is-dragging': isProjectSidebarResizing }"
           @mousedown="startProjectSidebarResize"
         >
           <div class="project-sidebar-resizer-handle"></div>
@@ -289,10 +284,7 @@ import { gitOperationAvailable } from '@/utils/projectGitCapability';
 import { createLongPressTracker } from '@/utils/longPress';
 import { AdaptiveGitRefreshLoop } from '@/components/changes/adaptiveGitRefresh';
 import {
-  PROJECT_SIDEBAR_DEFAULT_WIDTH,
-  clampProjectSidebarWidth,
-  isProjectSidebarCompact as isCompactProjectSidebarWidth,
-  PROJECT_SIDEBAR_COMPACT_WIDTH,
+  migrateProjectSidebarWidth,
   resolveProjectSidebarDragWidth,
   resolveProjectSidebarMaxWidth,
   normalizeWorktreeSidebarWidth,
@@ -312,7 +304,7 @@ import {
 } from '@/utils/dailyTips';
 
 const WORKSPACE_MOBILE_MAX_WIDTH = 900;
-const PROJECT_SIDEBAR_WIDTH_STORAGE_KEY = 'workspace-left-project-sidebar-width';
+const PROJECT_SIDEBAR_WIDTH_STORAGE_KEY = 'workspace-left-project-sidebar-width-v2';
 const WORKTREE_SIDEBAR_WIDTH_STORAGE_KEY = 'workspace-worktree-sidebar-width';
 const MOBILE_ACTIVE_VIEW_STORAGE_KEY = 'workspace-mobile-active-view-by-project';
 
@@ -390,9 +382,8 @@ watch(
   { immediate: true }
 );
 
-const leftProjectSidebarWidth = useStorage<number>(
-  PROJECT_SIDEBAR_WIDTH_STORAGE_KEY,
-  PROJECT_SIDEBAR_DEFAULT_WIDTH
+const leftProjectSidebarWidth = useStorage<number>(PROJECT_SIDEBAR_WIDTH_STORAGE_KEY, () =>
+  migrateProjectSidebarWidth(localStorage.getItem('workspace-left-project-sidebar-width'))
 );
 const isProjectSidebarResizing = ref(false);
 
@@ -406,9 +397,6 @@ const maxLeftProjectSidebarWidth = computed(() => {
 
 const effectiveLeftSidebarWidth = computed(() =>
   resolveProjectSidebarDragWidth(leftProjectSidebarWidth.value, maxLeftProjectSidebarWidth.value)
-);
-const isProjectSidebarCompact = computed(() =>
-  isCompactProjectSidebarWidth(effectiveLeftSidebarWidth.value)
 );
 
 watch(
@@ -449,12 +437,9 @@ function startProjectSidebarResize(event: MouseEvent) {
 
   const onMouseMove = (moveEvent: MouseEvent) => {
     const delta = moveEvent.clientX - startX;
-    leftProjectSidebarWidth.value = Math.round(
-      clampProjectSidebarWidth(
-        PROJECT_SIDEBAR_COMPACT_WIDTH,
-        startWidth + delta,
-        maxLeftProjectSidebarWidth.value
-      )
+    leftProjectSidebarWidth.value = resolveProjectSidebarDragWidth(
+      startWidth + delta,
+      maxLeftProjectSidebarWidth.value
     );
   };
 
@@ -764,7 +749,6 @@ const loadProject = (id: string) => {
   void projectStore.fetchProject(id).catch((error: unknown) => {
     message.error(error instanceof Error ? error.message : t('project.loadProjectFailed'));
   });
-  projectStore.addRecentProject(id);
   void maybeShowDailyTip(id);
 };
 
@@ -829,19 +813,6 @@ async function handleProjectUpdated() {
   if (currentProjectId.value) {
     await projectStore.fetchProject(currentProjectId.value);
   }
-}
-
-function showTerminalTab() {
-  if (isMobileLayout.value) {
-    setMobileView('terminal');
-    return;
-  }
-  if (!currentProjectId.value) {
-    return;
-  }
-  terminalStore.emitter.emit('terminal:ensure-expanded', {
-    projectId: currentProjectId.value,
-  });
 }
 
 function handleMobileWebSessionComposerFocusChange(focused: boolean) {
@@ -1162,12 +1133,6 @@ function setMobileView(view: MobileView, options: { syncRoute?: boolean } = {}) 
   background-color: var(--app-border-strong, #d0d0d0);
   height: 48px;
   opacity: 1;
-}
-
-.project-sidebar-resizer.is-compact .project-sidebar-resizer-handle {
-  background-color: var(--app-border-strong, #d0d0d0);
-  height: 40px;
-  opacity: 0.72;
 }
 
 .project-sidebar-resizer.is-dragging .project-sidebar-resizer-handle {

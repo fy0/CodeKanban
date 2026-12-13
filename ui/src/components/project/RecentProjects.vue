@@ -1,244 +1,208 @@
 <template>
-  <div class="recent-projects" :class="{ 'is-compact': isCompact }">
-    <div class="recent-projects-header" :class="{ 'is-compact': isCompact }">
-      <template v-if="!isCompact">
-        <n-space justify="space-between" align="center" style="width: 100%">
-          <n-button text @click="handleBackToList">
-            <template #icon>
-              <n-icon size="20">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-                  <path
-                    fill="currentColor"
-                    d="M20 11H7.83l5.59-5.59L12 4l-8 8l8 8l1.41-1.41L7.83 13H20v-2z"
-                  />
-                </svg>
-              </n-icon>
-            </template>
-            {{ t('common.backToList') }}
-          </n-button>
-          <n-space align="center" :wrap="false" size="small">
-            <n-popover trigger="hover" placement="bottom">
-              <template #trigger>
-                <n-button quaternary circle size="small" @click="handleGoToSettings">
-                  <template #icon>
-                    <n-icon size="18">
-                      <SettingsOutline />
-                    </n-icon>
-                  </template>
-                </n-button>
-              </template>
-              {{ t('nav.settings') }}
-            </n-popover>
-          </n-space>
-        </n-space>
-      </template>
-      <template v-else>
-        <div class="recent-projects-compact-actions">
-          <n-popover trigger="hover" placement="right">
+  <div class="recent-projects">
+    <div class="recent-projects-header">
+      <div class="project-quick-search-bar">
+        <div class="project-search-input-wrap" :class="{ 'has-query': hasSearchQuery }">
+          <n-icon size="14" class="project-search-icon" aria-hidden="true">
+            <SearchOutline />
+          </n-icon>
+          <input
+            ref="searchInputRef"
+            v-model="searchQuery"
+            type="text"
+            class="project-search-input"
+            :placeholder="t('project.quickSearchPlaceholder')"
+            :aria-label="t('project.quickSearchPlaceholder')"
+            autocomplete="off"
+            spellcheck="false"
+            @keydown="handleSearchKeydown"
+          />
+          <button
+            v-if="hasSearchQuery"
+            type="button"
+            class="project-search-clear"
+            :aria-label="t('common.close')"
+            @click="clearSearch"
+          >
+            <n-icon size="13"><CloseOutline /></n-icon>
+          </button>
+        </div>
+        <div class="project-header-actions">
+          <n-tooltip placement="bottom" :delay="250">
             <template #trigger>
-              <n-button quaternary circle class="compact-header-button" @click="handleBackToList">
-                <template #icon>
-                  <n-icon size="18">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-                      <path
-                        fill="currentColor"
-                        d="M20 11H7.83l5.59-5.59L12 4l-8 8l8 8l1.41-1.41L7.83 13H20v-2z"
-                      />
-                    </svg>
-                  </n-icon>
-                </template>
-              </n-button>
+              <button
+                type="button"
+                class="sidebar-icon-btn"
+                :aria-label="t('project.addProject')"
+                @click="showCreateDialog = true"
+              >
+                <n-icon size="16"><AddOutline /></n-icon>
+              </button>
             </template>
-            {{ t('common.backToList') }}
-          </n-popover>
-          <n-popover trigger="hover" placement="right">
+            {{ t('project.addProject') }}
+          </n-tooltip>
+          <n-tooltip placement="bottom" :delay="250">
             <template #trigger>
-              <n-button quaternary circle class="compact-header-button" @click="handleGoToSettings">
-                <template #icon>
-                  <n-icon size="18">
-                    <SettingsOutline />
-                  </n-icon>
-                </template>
-              </n-button>
+              <button
+                type="button"
+                class="sidebar-icon-btn"
+                :aria-label="t('nav.settings')"
+                @click="handleGoToSettings"
+              >
+                <n-icon size="15"><SettingsOutline /></n-icon>
+              </button>
             </template>
             {{ t('nav.settings') }}
-          </n-popover>
+          </n-tooltip>
         </div>
-      </template>
+      </div>
     </div>
 
-    <div v-if="recentProjects.length === 0" class="empty-state">
-      <n-text depth="3">{{ loading ? t('common.loading') : t('common.noRecentProjects') }}</n-text>
+    <div v-if="hasSearchQuery || showAllProjects" class="project-list-section-bar">
+      <span class="project-list-section-label">
+        {{ hasSearchQuery ? t('project.searchResultsSection') : t('project.allProjectsSection') }}
+      </span>
+      <span class="project-list-section-count">{{ displayedProjects.length }}</span>
+    </div>
+
+    <div v-if="displayedProjects.length === 0" class="empty-state">
+      <div class="empty-state-inner">
+        <n-text depth="3" class="empty-state-text">
+          {{
+            loading
+              ? t('common.loading')
+              : hasSearchQuery
+                ? t('project.quickSearchEmpty')
+                : t('common.noRecentProjects')
+          }}
+        </n-text>
+        <n-button
+          v-if="!loading"
+          size="tiny"
+          secondary
+          class="empty-state-action"
+          @click="showCreateDialog = true"
+        >
+          <template #icon>
+            <n-icon size="13"><AddOutline /></n-icon>
+          </template>
+          {{ t('project.addProject') }}
+        </n-button>
+      </div>
     </div>
 
     <n-scrollbar v-else class="projects-scrollbar">
-      <div class="projects-list" :class="{ 'is-compact': isCompact }">
-        <TransitionGroup name="project-list" tag="div">
-          <div v-for="project in recentProjects" :key="project.id" class="project-list-row">
-            <n-popover
-              trigger="hover"
-              placement="right-start"
-              :disabled="
-                isMobile === true || (!isCompact && !isProjectSummaryPopoverEnabled(project.id))
-              "
-              :content-style="compactPopoverContentStyle"
-            >
-              <template #trigger>
-                <div class="project-item-popover-trigger">
-                  <div
-                    class="project-item"
-                    :class="{ active: project.id === currentProjectId, 'is-compact': isCompact }"
-                    :title="isCompact ? project.name : undefined"
-                    :aria-current="project.id === currentProjectId ? 'page' : undefined"
-                    @click="handleSelectProject(project.id)"
-                    @contextmenu="handleContextMenu($event, project.id)"
-                  >
-                    <div
-                      class="project-marker"
-                      :class="{
-                        'project-compact-avatar': isCompact,
-                        'project-index-badge': isCompact,
-                      }"
-                      :style="isCompact ? getProjectAvatarStyle(project.id) : undefined"
+      <TransitionGroup
+        tag="div"
+        class="projects-list"
+        :class="{ 'is-searching': hasSearchQuery }"
+        :style="{ '--active-project-index': activeProjectIndex }"
+        name="project-switch"
+      >
+        <div
+          v-for="(project, index) in displayedProjects"
+          :key="project.id"
+          class="project-list-row"
+          @contextmenu="handleContextMenu($event, project.id)"
+        >
+          <n-popover
+            trigger="hover"
+            placement="right-start"
+            :disabled="isMobile || !isProjectSummaryPopoverEnabled(project.id)"
+            content-style="padding: 4px 6px;"
+          >
+            <template #trigger>
+              <button
+                type="button"
+                class="project-item"
+                :class="{
+                  active: project.id === currentProjectId,
+                  'is-pinned': project.priority,
+                  'is-keyboard-selected': hasSearchQuery && index === highlightedIndex,
+                }"
+                :aria-current="project.id === currentProjectId ? 'page' : undefined"
+                @mouseenter="hasSearchQuery && (highlightedIndex = index)"
+                @click="handleSelectProject(project.id)"
+              >
+                <span class="project-name-row">
+                  <ProjectSidebarIcon
+                    :badge="projectBadges.get(project.id)"
+                    :icon="projectIcons[project.id]"
+                    :active="project.id === currentProjectId"
+                  />
+                  <span class="project-name" :title="project.name">
+                    <template
+                      v-for="(seg, segIdx) in getHighlightSegments(project.name)"
+                      :key="segIdx"
                     >
-                      <span v-if="isCompact">{{ projectBadges.get(project.id)?.label }}</span>
-                      <n-icon
-                        v-if="projectStore.getProjectPriority(project.id)"
-                        size="12"
-                        :color="getPriorityColor(projectStore.getProjectPriority(project.id)!)"
-                        class="pin-icon-corner"
-                        :class="{ 'is-compact': isCompact }"
-                        :title="t('project.unpinProject')"
-                        @click.stop="handleUnpinProject(project.id)"
-                      >
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-                          <path
-                            fill="currentColor"
-                            d="M16,12V4H17V2H7V4H8V12L6,14V16H11.2V22H12.8V16H18V14L16,12Z"
-                          />
-                        </svg>
-                      </n-icon>
-                    </div>
-
-                    <template v-if="isCompact">
-                      <div
-                        v-if="getProjectSessionBadge(project.id)"
-                        class="project-compact-counts"
-                        :title="formatProjectBadgeLabel(getProjectSessionBadge(project.id))"
-                      >
-                        <template v-if="isCombinedProjectSessionBadge(project.id)">
-                          <span class="project-compact-count is-terminal">{{
-                            getCombinedTerminalCount(project.id)
-                          }}</span>
-                          <span class="project-compact-count is-web-session">{{
-                            getCombinedWebSessionCount(project.id)
-                          }}</span>
-                        </template>
-                        <template v-else>
-                          <span
-                            class="project-compact-count"
-                            :class="getCompactSingleCountClass(project.id)"
-                            >{{ getSingleProjectSessionCount(project.id) }}</span
-                          >
-                        </template>
-                      </div>
+                      <mark v-if="seg.match" class="sidebar-search-mark">{{ seg.text }}</mark>
+                      <template v-else>{{ seg.text }}</template>
                     </template>
+                  </span>
+                </span>
+                <span
+                  v-if="!project.hidePath && project.path"
+                  class="project-path"
+                  :title="project.path"
+                >
+                  <template
+                    v-for="(seg, segIdx) in getHighlightSegments(project.path)"
+                    :key="segIdx"
+                  >
+                    <mark v-if="seg.match" class="sidebar-search-mark">{{ seg.text }}</mark>
+                    <template v-else>{{ seg.text }}</template>
+                  </template>
+                </span>
+              </button>
+            </template>
 
-                    <template v-else>
-                      <div class="project-info">
-                        <div class="project-name-row">
-                          <n-tag
-                            v-if="getProjectSessionBadge(project.id)"
-                            size="small"
-                            :type="getProjectSessionBadgeType(project.id)"
-                            :bordered="false"
-                            class="terminal-tag"
-                            :class="{
-                              'terminal-tag--combined': isCombinedProjectSessionBadge(project.id),
-                              clickable:
-                                getProjectSessionBadge(project.id)?.kind === 'terminal' &&
-                                project.id === currentProjectId,
-                            }"
-                            :title="formatProjectBadgeLabel(getProjectSessionBadge(project.id))"
-                            @click.stop="
-                              handleProjectBadgeClick(
-                                project.id,
-                                getProjectSessionBadge(project.id)
-                              )
-                            "
-                          >
-                            <template #icon>
-                              <n-icon
-                                v-if="isCombinedProjectSessionBadge(project.id)"
-                                size="14"
-                                class="terminal-tag-combined-icon"
-                                :class="getCombinedProjectSessionActiveIconClass()"
-                              >
-                                <component :is="getCombinedProjectSessionActiveIcon()" />
-                              </n-icon>
-                              <n-icon v-else size="14">
-                                <component
-                                  :is="
-                                    getProjectSessionBadge(project.id)?.kind === 'terminal'
-                                      ? TerminalOutline
-                                      : ChatbubblesOutline
-                                  "
-                                />
-                              </n-icon>
-                            </template>
-                            <span
-                              v-if="isCombinedProjectSessionBadge(project.id)"
-                              class="terminal-tag-combined-counts"
-                            >
-                              <span
-                                class="terminal-tag-combined-count terminal-tag-combined-count--terminal"
-                              >
-                                {{ getCombinedTerminalCount(project.id) }}
-                              </span>
-                              <span class="terminal-tag-combined-separator" aria-hidden="true"
-                                >·</span
-                              >
-                              <span
-                                class="terminal-tag-combined-count terminal-tag-combined-count--web"
-                              >
-                                {{ getCombinedWebSessionCount(project.id) }}
-                              </span>
-                            </span>
-                            <template v-else>
-                              {{ getSingleProjectSessionCount(project.id) }}
-                            </template>
-                          </n-tag>
-                          <n-text class="project-name" strong>{{ project.name }}</n-text>
-                        </div>
-                        <n-text v-if="!project.hidePath" class="project-path" depth="3">
-                          {{ project.path }}
-                        </n-text>
-                      </div>
-                      <Transition name="project-check">
-                        <n-icon
-                          v-if="project.id === currentProjectId"
-                          size="18"
-                          color="var(--app-success, #18a058)"
-                        >
-                          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-                            <path
-                              fill="currentColor"
-                              d="M9 16.17L4.83 12l-1.42 1.41L9 19L21 7l-1.41-1.41L9 16.17z"
-                            />
-                          </svg>
-                        </n-icon>
-                      </Transition>
-                    </template>
-                  </div>
-                </div>
-              </template>
+            <ProjectAiStatusSummaryCard :project-id="project.id" compact />
+          </n-popover>
+          <button
+            v-if="project.priority"
+            type="button"
+            class="project-unpin"
+            :style="{ color: priorityColors[project.priority] }"
+            :title="t('project.unpinProject')"
+            :aria-label="t('project.unpinProject')"
+            @click="handleSetPriority(project.id, null)"
+          >
+            <n-icon size="13" aria-hidden="true">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+                <path
+                  fill="currentColor"
+                  d="M16,12V4H17V2H7V4H8V12L6,14V16H11.2V22H12.8V16H18V14L16,12Z"
+                />
+              </svg>
+            </n-icon>
+          </button>
+        </div>
 
-              <ProjectAiStatusSummaryCard :project-id="project.id" compact />
-            </n-popover>
-          </div>
-        </TransitionGroup>
-      </div>
+        <div
+          v-if="!hasSearchQuery && hasMoreProjectsThanRecent"
+          key="toggle-projects"
+          class="projects-list-toggle-wrap"
+        >
+          <button
+            type="button"
+            class="projects-list-toggle-btn"
+            :aria-expanded="showAllProjects"
+            @click="showAllProjects = !showAllProjects"
+          >
+            <n-icon :size="16" aria-hidden="true">
+              <ChevronUpOutline v-if="showAllProjects" />
+              <ChevronDownOutline v-else />
+            </n-icon>
+            {{
+              showAllProjects
+                ? t('project.showRecentOnly')
+                : t('project.showAllInline', { count: projectStore.projects.length })
+            }}
+          </button>
+        </div>
+      </TransitionGroup>
     </n-scrollbar>
+
     <n-dropdown
       placement="bottom-start"
       trigger="manual"
@@ -250,63 +214,73 @@
       @select="handleContextMenuSelect"
     />
 
-    <div class="version-info-container" :class="{ 'is-compact': isCompact }">
+    <ProjectIconDialog
+      v-if="iconProject"
+      :name="iconProject.name"
+      :badge="projectBadges.get(iconProject.id)"
+      :icon="projectIcons[iconProject.id]"
+      @save="saveProjectIcon"
+      @close="iconProject = null"
+    />
+
+    <div class="version-info-container">
       <a
         class="version-info"
-        :class="{ 'is-compact': isCompact }"
         href="https://github.com/fy0/CodeKanban"
         target="_blank"
         rel="noopener noreferrer"
         :title="brandTitle"
         @click.prevent="handleAppNameClick"
       >
-        <span class="app-logo-shell" :class="{ 'is-compact': isCompact }">
-          <img src="/favicon.svg" alt="CodeKanban" class="app-logo" />
+        <span class="app-logo-shell">
+          <img :src="appLogoSrc" alt="CodeKanban" class="app-logo" />
         </span>
-        <template v-if="!isCompact">
-          <span class="version-info-meta">
-            <n-text strong class="version-app-name">{{ appStore.appInfo.name }}</n-text>
-            <span class="version-info-secondary">
-              <n-popover v-if="updateInfo?.hasUpdate" trigger="hover" placement="top">
-                <template #trigger>
-                  <n-text
-                    type="warning"
-                    class="version-text version-text--update"
-                    @click.prevent.stop="showUpdateModal = true"
-                  >
-                    v{{ displayAppVersion }}
-                    <n-icon :size="12" :component="ArrowUpCircleOutline" />
-                  </n-text>
-                </template>
-                <div class="version-update-popover">
-                  {{ t('update.newVersionAvailable') }}:
-                  {{ formatDisplayVersion(updateInfo.latestVersion) }}
-                </div>
-              </n-popover>
-              <n-text v-else depth="3" class="version-text version-text--plain">
-                v{{ displayAppVersion }}
-              </n-text>
-            </span>
-          </span>
-        </template>
-        <n-popover v-else-if="updateInfo?.hasUpdate" trigger="hover" placement="right">
-          <template #trigger>
-            <n-text
-              type="warning"
-              class="version-text version-text--update"
-              :class="{ 'is-compact': isCompact }"
-              @click.prevent.stop="showUpdateModal = true"
-            >
-              <n-icon :size="10" :component="ArrowUpCircleOutline" />
+        <span class="version-info-meta">
+          <n-text class="version-app-name">{{ appStore.appInfo.name }}</n-text>
+          <span class="version-info-secondary">
+            <n-popover v-if="updateInfo?.hasUpdate" trigger="hover" placement="top">
+              <template #trigger>
+                <n-text
+                  type="warning"
+                  class="version-text version-text--update"
+                  @click.prevent.stop="showUpdateModal = true"
+                >
+                  <span class="version-text-label">v{{ displayAppVersion }}</span>
+                  <n-icon
+                    :size="12"
+                    class="version-update-icon"
+                    :component="ArrowUpCircleOutline"
+                  />
+                </n-text>
+              </template>
+              <div class="version-update-popover">
+                {{ t('update.newVersionAvailable') }}:
+                {{ formatDisplayVersion(updateInfo.latestVersion) }}
+              </div>
+            </n-popover>
+            <n-text v-else depth="3" class="version-text version-text--plain">
+              v{{ displayAppVersion }}
             </n-text>
-          </template>
-          <div class="version-update-popover">
-            {{ t('update.newVersionAvailable') }}:
-            {{ formatDisplayVersion(updateInfo.latestVersion) }}
-          </div>
-        </n-popover>
+          </span>
+        </span>
       </a>
+
+      <n-tooltip placement="top" :delay="250">
+        <template #trigger>
+          <button
+            type="button"
+            class="sidebar-icon-btn footer-manage-btn"
+            :aria-label="t('project.manageAllProjects')"
+            @click="handleOpenProjectManager"
+          >
+            <n-icon size="14"><GridOutline /></n-icon>
+          </button>
+        </template>
+        {{ t('project.manageAllProjects') }}
+      </n-tooltip>
     </div>
+
+    <ProjectCreateDialog v-model:show="showCreateDialog" @success="handleProjectCreated" />
 
     <n-modal
       v-model:show="showUpdateModal"
@@ -346,32 +320,37 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
-import { useStorage } from '@vueuse/core';
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
+import { useEventListener, useStorage } from '@vueuse/core';
 import { useDialog } from 'naive-ui';
 import { useProjectStore } from '@/stores/project';
 import { useTerminalStore } from '@/stores/terminal';
-import { useWebSessionStore } from '@/stores/webSession';
 import { useAppStore } from '@/stores/app';
 import {
-  SettingsOutline,
-  TerminalOutline,
-  ChatbubblesOutline,
+  AddOutline,
   ArrowUpCircleOutline,
+  ChevronDownOutline,
+  ChevronUpOutline,
+  CloseOutline,
+  GridOutline,
+  SearchOutline,
+  SettingsOutline,
 } from '@vicons/ionicons5';
 import { useLocale } from '@/composables/useLocale';
 import ProjectAiStatusSummaryCard from '@/components/project/ProjectAiStatusSummaryCard.vue';
+import ProjectCreateDialog from '@/components/project/ProjectCreateDialog.vue';
+import ProjectIconDialog from '@/components/project/ProjectIconDialog.vue';
+import ProjectSidebarIcon from '@/components/project/ProjectSidebarIcon.vue';
+import { PROJECT_ICONS_KEY, resolveSidebarInitials } from '@/components/project/projectSidebarIcon';
 import {
-  resolvePreferredProjectSessionKind,
-  resolveProjectSessionBadge,
-  type ProjectSessionBadge,
-} from '@/utils/projectSessionBadge';
+  filterProjectsForQuickSearch,
+  splitHighlightSegments,
+} from '@/components/project/projectSidebarSearch';
 import { useAppClipboard } from '@/composables/useAppClipboard';
-import { formatVersionForDisplay } from '@/utils/versionDisplay';
 import { buildProjectBadgeMap } from '@/utils/projectBadge';
-import { DEFAULT_DESKTOP_WORKSPACE_ROUTE_TAB } from '@/utils/workspaceRoute';
-import type { ProjectPriority } from '@/stores/project';
+import { formatVersionForDisplay } from '@/utils/versionDisplay';
+import type { Project } from '@/types/models';
 import type { DropdownOption } from 'naive-ui';
 import Apis from '@/api';
 import { useReq } from '@/api';
@@ -394,25 +373,24 @@ interface ContextMenuState {
   projectId: string | null;
 }
 
-type MobileView = 'terminal' | 'webSession' | 'files' | 'changes' | 'projects';
-type WorkspaceTab = 'terminal' | 'web' | 'changes' | 'files';
-
-const emit = defineEmits<{ editCurrent: []; showTerminal: [] }>();
+const emit = defineEmits<{ editCurrent: [] }>();
 const props = defineProps<{
   currentProjectId: string;
   isMobile?: boolean;
-  compact?: boolean;
 }>();
 
-const MOBILE_ACTIVE_VIEW_STORAGE_KEY = 'workspace-mobile-active-view-by-project';
-const WORKSPACE_ACTIVE_TAB_STORAGE_KEY = 'workspace-active-tab';
+const appLogoSrc = `${import.meta.env.BASE_URL}favicon.svg?v=2`;
 
-const route = useRoute();
 const router = useRouter();
 const projectStore = useProjectStore();
 const terminalStore = useTerminalStore();
-const webSessionStore = useWebSessionStore();
 const appStore = useAppStore();
+
+const searchQuery = ref('');
+const highlightedIndex = ref(0);
+const showAllProjects = ref(false);
+const showCreateDialog = ref(false);
+const searchInputRef = ref<HTMLInputElement | null>(null);
 
 const updateInfo = ref<UpdateInfo | null>(null);
 const showUpdateModal = ref(false);
@@ -433,35 +411,163 @@ const { send: updatePriority } = useReq((projectId: string, priority: number | n
 
 const loading = computed(() => projectStore.loading);
 const recentProjects = computed(() => projectStore.recentProjects);
-// Use the project order, so recent-access and pin changes do not reassign badge colors.
+const iconProject = ref<Project | null>(null);
+const projectIcons = useStorage<Record<string, string>>(PROJECT_ICONS_KEY, {});
+
+function saveProjectIcon(icon: string) {
+  if (!iconProject.value) return;
+  const id = iconProject.value.id;
+  if (icon) projectIcons.value[id] = icon;
+  else delete projectIcons.value[id];
+}
+
+// Assign colors before filtering so searching and pinning keep each project's color.
 const projectBadges = computed(() => {
   const names = new Map(projectStore.projects.map(project => [project.id, project.name]));
-  return buildProjectBadgeMap([...names.keys()], projectId => names.get(projectId) ?? '');
+  return buildProjectBadgeMap([...names.keys()], id => names.get(id) ?? '', resolveSidebarInitials);
 });
-const topProjectId = computed(() => recentProjects.value[0]?.id ?? '');
-const isCompact = computed(() => props.compact === true);
+const hasSearchQuery = computed(() => searchQuery.value.trim().length > 0);
+const allProjectsSorted = computed(() => {
+  const recentOrder = new Map(recentProjects.value.map((project, index) => [project.id, index]));
+  return [...projectStore.projects].sort((a, b) => {
+    const prioA = projectStore.getProjectPriority(a.id) ?? 0;
+    const prioB = projectStore.getProjectPriority(b.id) ?? 0;
+    if (prioA !== prioB) {
+      return prioB - prioA;
+    }
+    const idxA = recentOrder.get(a.id);
+    const idxB = recentOrder.get(b.id);
+    if (idxA !== undefined && idxB !== undefined) {
+      return idxA - idxB;
+    }
+    if (idxA !== undefined) return -1;
+    if (idxB !== undefined) return 1;
+    return a.name.localeCompare(b.name);
+  });
+});
+const searchMatchedProjects = computed(() =>
+  filterProjectsForQuickSearch(projectStore.projects, searchQuery.value)
+);
+const displayedProjects = computed(() => {
+  if (hasSearchQuery.value) {
+    return searchMatchedProjects.value;
+  }
+  if (showAllProjects.value || recentProjects.value.length === 0) {
+    return allProjectsSorted.value;
+  }
+  // Keep a project opened from search or a deep link visible without
+  // changing its activity timestamp or displacing a recent project.
+  const current = projectStore.projects.find(project => project.id === props.currentProjectId);
+  if (current && !recentProjects.value.some(project => project.id === current.id)) {
+    return [...recentProjects.value, current];
+  }
+  return recentProjects.value;
+});
+const activeProjectIndex = computed(() =>
+  displayedProjects.value.findIndex(project => project.id === props.currentProjectId)
+);
+const hasMoreProjectsThanRecent = computed(
+  () => showAllProjects.value || projectStore.projects.length > displayedProjects.value.length
+);
+
+watch([searchQuery, () => displayedProjects.value.length], () => {
+  highlightedIndex.value = 0;
+});
+
+const topProjectId = computed(() => displayedProjects.value[0]?.id ?? '');
 const displayAppVersion = computed(() => formatVersionForDisplay(appStore.appInfo.version));
 const brandTitle = computed(() => `${appStore.appInfo.name} v${displayAppVersion.value}`);
 const terminalCounts = terminalStore.terminalCounts;
-const webSessionCounts = webSessionStore.sessionCounts;
-const compactPopoverContentStyle = 'padding: 4px 6px;';
-const storedMobileViews = useStorage<Record<string, MobileView>>(
-  MOBILE_ACTIVE_VIEW_STORAGE_KEY,
-  {}
-);
-const storedWorkspaceTab = useStorage<WorkspaceTab>(
-  WORKSPACE_ACTIVE_TAB_STORAGE_KEY,
-  DEFAULT_DESKTOP_WORKSPACE_ROUTE_TAB
-);
 
-const preferredSessionKind = computed(() =>
-  resolvePreferredProjectSessionKind({
-    isMobile: Boolean(props.isMobile),
-    isProjectWorkspace: !props.isMobile && route.name === 'project',
-    mobileActiveView: props.currentProjectId ? storedMobileViews.value[props.currentProjectId] : '',
-    workspaceActiveTab: storedWorkspaceTab.value,
-  })
-);
+function getHighlightSegments(text: string | null | undefined) {
+  return splitHighlightSegments(text, searchQuery.value);
+}
+
+function clearSearch() {
+  searchQuery.value = '';
+  highlightedIndex.value = 0;
+}
+
+function handleSearchKeydown(event: KeyboardEvent) {
+  const list = displayedProjects.value;
+  if (event.key === 'ArrowDown') {
+    if (list.length > 0) {
+      event.preventDefault();
+      highlightedIndex.value = (highlightedIndex.value + 1) % list.length;
+    }
+    return;
+  }
+  if (event.key === 'ArrowUp') {
+    if (list.length > 0) {
+      event.preventDefault();
+      highlightedIndex.value = (highlightedIndex.value - 1 + list.length) % list.length;
+    }
+    return;
+  }
+  if (event.key === 'Enter') {
+    const target = list[highlightedIndex.value] ?? list[0];
+    if (target) {
+      event.preventDefault();
+      handleSelectProject(target.id);
+      searchInputRef.value?.blur();
+    }
+    return;
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    if (hasSearchQuery.value) {
+      clearSearch();
+    } else {
+      searchInputRef.value?.blur();
+    }
+  }
+}
+
+function handleProjectCreated(project?: Project) {
+  if (!project) {
+    return;
+  }
+  projectStore.updateProjectInList(project);
+  clearSearch();
+  void router.push({ name: 'project', params: { id: project.id } });
+}
+
+if (typeof window !== 'undefined') {
+  useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+    if (props.isMobile || event.defaultPrevented) {
+      return;
+    }
+    if (
+      (event.metaKey || event.ctrlKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 'k'
+    ) {
+      const activeEl = document.activeElement as HTMLElement | null;
+      const isOwnSearchInput = activeEl !== null && activeEl === searchInputRef.value;
+      if (
+        !isOwnSearchInput &&
+        (activeEl?.closest('.terminal-shell, .cm-editor, .monaco-editor, .n-modal, .n-dialog') ||
+          document.querySelector('.n-modal-mask, .n-modal, .n-dialog') ||
+          activeEl?.isContentEditable ||
+          (activeEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName)))
+      ) {
+        return;
+      }
+      const input = searchInputRef.value;
+      if (!input || !input.isConnected) {
+        return;
+      }
+      const style = window.getComputedStyle(input);
+      if (style.display === 'none' || style.visibility === 'hidden') {
+        return;
+      }
+      event.preventDefault();
+      input.focus();
+      input.select();
+    }
+  });
+}
 
 const checkForUpdates = async () => {
   try {
@@ -506,13 +612,14 @@ const handleAppNameClick = () => {
 };
 
 const handleSelectProject = (projectId: string) => {
+  clearSearch();
   if (projectId !== props.currentProjectId) {
     router.push({ name: 'project', params: { id: projectId } });
   }
 };
 
 const isProjectSummaryPopoverEnabled = (projectId: string) =>
-  projectId === props.currentProjectId && projectId === topProjectId.value;
+  !hasSearchQuery.value && projectId === props.currentProjectId && projectId === topProjectId.value;
 
 const handleContextMenu = (event: MouseEvent, projectId: string) => {
   event.preventDefault();
@@ -538,14 +645,20 @@ const contextMenuOptions = computed<DropdownOption[]>(() => {
   }
 
   const projectId = contextMenu.value.projectId;
+  const project = projectStore.projects.find(item => item.id === projectId);
   const currentPriority = projectStore.getProjectPriority(projectId);
   const isPinned = currentPriority !== null;
   const hasTerminals = terminalCounts.get(projectId) && terminalCounts.get(projectId)! > 0;
+  const isRecent = Boolean(project?.lastAccessedAt);
 
-  return [
+  const options: DropdownOption[] = [
     {
       label: t('project.edit'),
       key: 'edit',
+    },
+    {
+      label: t('project.customizeIcon'),
+      key: 'customize-icon',
     },
     {
       type: 'divider',
@@ -559,26 +672,11 @@ const contextMenuOptions = computed<DropdownOption[]>(() => {
       label: t('project.setPriority'),
       key: 'priority',
       children: [
-        {
-          label: t('project.priority5'),
-          key: 'priority-5',
-        },
-        {
-          label: t('project.priority4'),
-          key: 'priority-4',
-        },
-        {
-          label: t('project.priority3'),
-          key: 'priority-3',
-        },
-        {
-          label: t('project.priority2'),
-          key: 'priority-2',
-        },
-        {
-          label: t('project.priority1'),
-          key: 'priority-1',
-        },
+        { label: t('project.priority5'), key: 'priority-5' },
+        { label: t('project.priority4'), key: 'priority-4' },
+        { label: t('project.priority3'), key: 'priority-3' },
+        { label: t('project.priority2'), key: 'priority-2' },
+        { label: t('project.priority1'), key: 'priority-1' },
       ],
     },
     {
@@ -590,15 +688,22 @@ const contextMenuOptions = computed<DropdownOption[]>(() => {
       key: 'close-all-terminals',
       disabled: !hasTerminals,
     },
-    {
-      type: 'divider',
-      key: 'd3',
-    },
-    {
-      label: t('project.removeFromRecent'),
-      key: 'remove',
-    },
   ];
+
+  if (isRecent) {
+    options.push(
+      {
+        type: 'divider',
+        key: 'd3',
+      },
+      {
+        label: t('project.removeFromRecent'),
+        key: 'remove',
+      }
+    );
+  }
+
+  return options;
 });
 
 const handleSetPriority = async (projectId: string, priority: number | null) => {
@@ -621,6 +726,9 @@ const handleContextMenuSelect = async (key: string) => {
   contextMenu.value.show = false;
 
   switch (key) {
+    case 'customize-icon':
+      iconProject.value = projectStore.projects.find(project => project.id === projectId) ?? null;
+      break;
     case 'edit':
       if (projectId === props.currentProjectId) {
         emit('editCurrent');
@@ -675,106 +783,20 @@ const handleContextMenuSelect = async (key: string) => {
   }
 };
 
-const handleTerminalTagClick = (projectId: string) => {
-  if (projectId === props.currentProjectId) {
-    emit('showTerminal');
-  }
-};
-
-const getProjectSessionBadge = (projectId: string) =>
-  resolveProjectSessionBadge({
-    terminalCount: terminalCounts.get(projectId) ?? 0,
-    webSessionCount: webSessionCounts.get(projectId) ?? 0,
-    preferredKind: preferredSessionKind.value,
-  });
-
-const isCombinedProjectSessionBadge = (projectId: string) =>
-  getProjectSessionBadge(projectId)?.kind === 'combined';
-
-const getCombinedTerminalCount = (projectId: string) => {
-  const badge = getProjectSessionBadge(projectId);
-  return badge?.kind === 'combined' ? badge.terminalCount : 0;
-};
-
-const getCombinedWebSessionCount = (projectId: string) => {
-  const badge = getProjectSessionBadge(projectId);
-  return badge?.kind === 'combined' ? badge.webSessionCount : 0;
-};
-
-const getCombinedProjectSessionActiveIcon = () =>
-  preferredSessionKind.value === 'webSession' ? ChatbubblesOutline : TerminalOutline;
-
-const getCombinedProjectSessionActiveIconClass = () =>
-  preferredSessionKind.value === 'webSession' ? 'is-web-session' : 'is-terminal';
-
-const getSingleProjectSessionCount = (projectId: string) => {
-  const badge = getProjectSessionBadge(projectId);
-  return badge && badge.kind !== 'combined' ? badge.count : 0;
-};
-
-const getCompactSingleCountClass = (projectId: string) => {
-  const badge = getProjectSessionBadge(projectId);
-
-  if (!badge || badge.kind === 'combined') {
-    return '';
-  }
-
-  return badge.kind === 'terminal' ? 'is-terminal' : 'is-web-session';
-};
-
-const getProjectSessionBadgeType = (projectId: string) => {
-  const badge = getProjectSessionBadge(projectId);
-  if (!badge || badge.kind === 'combined') {
-    return undefined;
-  }
-  return badge.kind === 'terminal' ? 'success' : 'info';
-};
-
-const formatProjectBadgeLabel = (badge: ProjectSessionBadge) => {
-  if (!badge) {
-    return '';
-  }
-  if (badge.kind === 'combined') {
-    return `${t('project.terminalCount')}: ${badge.terminalCount} · ${t('project.webSessionCount')}: ${badge.webSessionCount}`;
-  }
-  return badge.kind === 'terminal'
-    ? `${t('project.terminalCount')}: ${badge.count}`
-    : `${t('project.webSessionCount')}: ${badge.count}`;
-};
-
-const handleProjectBadgeClick = (projectId: string, badge: ProjectSessionBadge) => {
-  if (badge?.kind === 'terminal') {
-    handleTerminalTagClick(projectId);
-  }
-};
-
-const handleBackToList = () => {
-  router.push({ name: 'projects' });
+const handleOpenProjectManager = () => {
+  void router.push({ path: '/projects' });
 };
 
 const handleGoToSettings = () => {
   void router.push('/settings');
 };
 
-const getProjectAvatarStyle = (projectId: string) => {
-  const badge = projectBadges.value.get(projectId);
-  if (!badge) return undefined;
-  return { '--project-badge-color': badge.color };
-};
-
-const getPriorityColor = (priority: ProjectPriority): string => {
-  const colorMap: Record<ProjectPriority, string> = {
-    5: '#e74c3c',
-    4: '#ff9800',
-    3: '#ffc107',
-    2: '#4caf50',
-    1: '#2196f3',
-  };
-  return colorMap[priority];
-};
-
-const handleUnpinProject = async (projectId: string) => {
-  await handleSetPriority(projectId, null);
+const priorityColors: Record<number, string> = {
+  5: '#e74c3c',
+  4: '#ff9800',
+  3: '#ffc107',
+  2: '#4caf50',
+  1: '#2196f3',
 };
 
 onMounted(() => {
@@ -782,13 +804,16 @@ onMounted(() => {
     void projectStore.fetchProjects({ silent: true });
   }
   terminalStore.loadTerminalCounts();
-  webSessionStore.loadSessionCounts();
   setTimeout(checkForUpdates, 2000);
 });
 </script>
 
 <style scoped>
 .recent-projects {
+  --project-gutter: 8px;
+  --project-line-height: 16px;
+  --project-column-gap: 6px;
+  --project-line-gap: 4px;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -799,50 +824,189 @@ onMounted(() => {
 }
 
 .recent-projects-header {
-  --recent-projects-header-height: 44px;
+  --recent-projects-header-height: 46px;
+  container-type: inline-size;
   display: flex;
   align-items: center;
   height: var(--recent-projects-header-height);
   min-height: var(--recent-projects-header-height);
   max-height: var(--recent-projects-header-height);
-  padding-inline: clamp(4px, 6%, 16px);
+  padding: 0 var(--project-gutter);
   box-sizing: border-box;
   border-bottom: 1px solid var(--app-border, var(--n-border-color, #e0e0e0));
   overflow: hidden;
   white-space: nowrap;
 }
 
-.recent-projects-header > :deep(.n-space) {
-  min-width: 0;
-  flex-wrap: nowrap !important;
-  align-items: center;
-}
-
-.recent-projects-header.is-compact {
+.project-quick-search-bar {
   display: flex;
   align-items: center;
-  justify-content: center;
-  height: var(--recent-projects-header-height);
-  min-height: var(--recent-projects-header-height);
-  max-height: var(--recent-projects-header-height);
-  padding-inline: 4px;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
 }
 
-.recent-projects-compact-actions {
+.project-search-input-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
   display: flex;
-  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: min(var(--ck-radius, 4px), 4px);
+  border: 1px solid color-mix(in srgb, var(--app-border, #e0e0e0) 88%, transparent);
+  background: var(--app-surface-sunken, rgba(15, 23, 42, 0.03));
+  color: var(--app-text-primary, #1f2937);
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.project-search-input-wrap:hover {
+  border-color: var(--app-control-border-hover, var(--app-border-strong, #c8cdd6));
+}
+
+.project-search-input-wrap:focus-within {
+  border-color: color-mix(
+    in srgb,
+    var(--app-accent, var(--n-primary-color)) 58%,
+    var(--app-border, #e0e0e0)
+  );
+  background: var(--app-surface, #ffffff);
+  box-shadow: 0 0 0 2px
+    color-mix(in srgb, var(--app-accent, var(--n-primary-color)) 10%, transparent);
+}
+
+.project-search-icon {
+  flex: 0 0 auto;
+  color: var(--app-text-muted, #8c95a6);
+  pointer-events: none;
+}
+
+.project-search-input-wrap:focus-within .project-search-icon {
+  color: var(--app-accent, var(--n-primary-color));
+}
+
+.project-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  outline: none;
+  padding: 0;
+  background: transparent;
+  color: var(--app-text-primary, inherit);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1;
+  text-overflow: ellipsis;
+}
+
+.project-search-input::placeholder {
+  color: var(--app-text-muted, #8c95a6);
+}
+
+.project-search-clear {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  min-width: 0;
-  flex-wrap: nowrap;
+  background: transparent;
+  color: var(--app-text-muted, #8c95a6);
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease;
 }
 
-.compact-header-button {
+.project-search-clear:hover {
+  background: var(--app-surface-hover, rgba(0, 0, 0, 0.06));
+  color: var(--app-text-primary, inherit);
+}
+
+.project-header-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+@container (max-width: 180px) {
+  .project-header-actions .sidebar-icon-btn {
+    width: 24px;
+    min-width: 24px;
+  }
+
+  .project-search-input-wrap.has-query .project-search-icon {
+    display: none;
+  }
+}
+
+@container (max-width: 146px) {
+  .project-search-icon {
+    display: none;
+  }
+}
+
+.sidebar-icon-btn {
   width: 28px;
   min-width: 28px;
   height: 28px;
-  border-radius: 9px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: min(var(--ck-radius, 4px), 4px);
+  background: transparent;
+  color: var(--app-text-secondary, #586170);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.sidebar-icon-btn:hover {
+  background: var(--app-surface-hover, rgba(0, 0, 0, 0.05));
+  color: var(--app-text-primary, #1f2937);
+}
+
+.sidebar-icon-btn:focus-visible {
+  outline: 2px solid var(--app-focus-ring, var(--app-accent));
+  outline-offset: 1px;
+}
+
+.project-list-section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px var(--project-gutter) 2px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--app-text-muted, #8c95a6);
+  letter-spacing: 0.02em;
+}
+
+.project-list-section-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+.sidebar-search-mark {
+  background: var(--app-accent-soft, rgba(79, 70, 229, 0.16));
+  color: var(--app-accent, var(--n-primary-color));
+  border-radius: 3px;
+  padding: 0 1px;
+  font-weight: 400;
 }
 
 .empty-state {
@@ -851,8 +1015,19 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 32px 16px;
+  padding: 28px 14px;
   text-align: center;
+}
+
+.empty-state-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.empty-state-text {
+  font-size: 12.5px;
 }
 
 .projects-scrollbar {
@@ -871,418 +1046,211 @@ onMounted(() => {
 }
 
 .projects-scrollbar :deep(.n-scrollbar-rail.n-scrollbar-rail--vertical) {
-  right: 4px;
+  right: 2px;
 }
 
 .projects-list {
+  --project-row-height: 54px;
+  --list-inset: 6px;
+  --project-motion: 200ms cubic-bezier(0.2, 0.7, 0.3, 1);
   min-height: 0;
   width: 100%;
   box-sizing: border-box;
-  padding: 10px 0 14px;
+  padding: var(--list-inset) 0 12px;
   overflow-x: hidden;
   position: relative;
-  scrollbar-gutter: stable;
 }
 
-.projects-list.is-compact {
-  padding: 12px 0 14px;
+.projects-list:has(.project-item.active)::after {
+  content: '';
+  position: absolute;
+  top: var(--list-inset);
+  left: 0;
+  width: 3px;
+  height: var(--project-row-height);
+  background: var(--app-accent);
+  transform: translateY(calc(var(--active-project-index) * var(--project-row-height)));
+  pointer-events: none;
+  z-index: 2;
 }
 
-.projects-list.is-compact .project-item-popover-trigger {
-  display: flex;
-  justify-content: center;
-  width: 100%;
-  box-sizing: border-box;
+@media (prefers-reduced-motion: no-preference) {
+  .projects-list:not(.is-searching)::after,
+  .projects-list:not(.is-searching) .project-switch-move {
+    transition: transform var(--project-motion);
+  }
 }
 
 .project-list-row {
-  display: block;
+  position: relative;
 }
 
-.project-item-popover-trigger {
-  display: block;
+.project-list-row.project-switch-move:has(.active) {
+  z-index: 1;
+  background: var(--app-surface);
 }
 
 .project-item {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-width: 0;
-  padding: 12px 16px;
-  cursor: pointer;
-  border-left: 3px solid transparent;
-  transition:
-    background-color 0.2s,
-    border-left-color 0.2s;
-}
-
-.project-item:hover {
-  background-color: var(--app-surface-hover, rgba(0, 0, 0, 0.04));
-}
-
-.project-item.active {
-  background-color: transparent;
-  border-left-color: var(--app-accent, var(--n-primary-color));
-}
-
-.project-item.is-compact {
-  width: 64px;
-  height: 40px;
-  min-height: 40px;
-  justify-content: flex-start;
-  align-items: center;
-  margin: 0 auto 12px;
-  gap: 6px;
-  padding: 0 6px;
-  border-left: none;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  overflow: visible;
-}
-
-.project-item.is-compact:hover {
-  background: transparent;
-}
-
-.project-item.is-compact.active {
-  background: transparent;
-}
-
-.project-marker {
-  display: contents;
-}
-
-.project-compact-avatar {
-  position: relative;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, white 68%, var(--project-badge-color, #3b82f6));
-  background: var(--project-badge-color, #3b82f6);
-  background-image: none;
-  color: rgba(255, 255, 255, 0.96);
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: uppercase;
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--project-badge-color, #3b82f6) 40%, transparent),
-    0 0 7px color-mix(in srgb, var(--project-badge-color, #3b82f6) 36%, transparent);
-}
-
-.project-item.is-compact.active .project-compact-avatar {
-  outline: 2px solid var(--app-accent, var(--n-primary-color));
-  outline-offset: 2px;
-}
-
-.project-compact-counts {
-  width: 20px;
-  min-width: 20px;
-  flex: 0 0 20px;
-  margin-left: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-}
-
-.project-compact-count {
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: var(--project-line-height) minmax(0, 1fr);
+  grid-auto-rows: var(--project-line-height);
+  align-content: center;
+  gap: var(--project-line-gap) var(--project-column-gap);
   width: 100%;
-  min-height: 16px;
-  align-items: center;
-  justify-content: center;
-  padding: 0 2px;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--app-border, #e0e0e0) 82%, var(--app-surface, #ffffff) 18%);
-  text-align: center;
-  color: var(--app-text-secondary, #334155);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
-}
-
-.project-item.is-compact.active .project-compact-count {
-  background: color-mix(
-    in srgb,
-    var(--app-border-strong, #d1d5db) 55%,
-    var(--app-surface, #ffffff) 45%
-  );
-  color: var(--app-text-primary, #1f2937);
-}
-
-.project-item.is-compact.active .project-compact-count.is-terminal {
-  background: var(--app-success-soft, #dcfce7);
-  color: var(--app-success, #166534);
-}
-
-.project-item.is-compact.active .project-compact-count.is-web-session {
-  background: var(--app-info-soft, #dbeafe);
-  color: var(--app-info, #1d4ed8);
-}
-
-.project-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  height: var(--project-row-height);
+  box-sizing: border-box;
+  padding: 0 var(--project-gutter);
+  border: 0;
+  background: transparent;
+  color: var(--app-text-primary, inherit);
+  text-align: left;
+  font-family: var(--ck-font, system-ui, sans-serif);
+  line-height: var(--project-line-height);
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease;
 }
 
 .project-name-row {
-  min-width: 0;
+  display: contents;
+}
+
+.project-item.is-pinned .project-name {
+  margin-right: 21px;
+}
+
+.project-item:hover,
+.project-item.is-keyboard-selected {
+  background-color: var(--app-surface-hover, rgba(15, 23, 42, 0.04));
+}
+
+.project-item.active {
+  background-color: color-mix(in srgb, var(--app-accent, var(--n-primary-color)) 9%, transparent);
+  color: var(--app-accent, var(--n-primary-color));
+}
+
+.project-name,
+.project-path {
+  grid-column: 2;
   overflow: hidden;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: nowrap;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .project-name {
-  font-size: 14px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1;
-  min-width: 0;
+  font-size: 13px;
+  font-weight: 400;
 }
 
 .project-path {
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 11px;
+  color: var(--app-text-muted, var(--n-text-color-3));
 }
 
-.terminal-tag {
-  flex-shrink: 0;
-  font-size: 12px;
-  line-height: 1;
-  transition:
-    opacity 0.2s,
-    transform 0.2s;
-}
-
-.terminal-tag--combined {
-  --terminal-tag-terminal-color: var(--app-project-terminal, #18a058);
-  --terminal-tag-terminal-bg: var(--app-project-terminal-soft, #eaf8e3);
-  --terminal-tag-web-color: var(--app-project-web-session, #2080f0);
-  --terminal-tag-web-bg: var(--app-project-web-session-soft, #e7edf5);
-  --n-padding: 0 6px 0 5px;
-  color: var(--app-text-primary, rgba(15, 23, 42, 0.92));
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--terminal-tag-terminal-bg) 94%, var(--app-surface-raised, #ffffff) 6%)
-      0%,
-    color-mix(in srgb, var(--terminal-tag-terminal-bg) 78%, var(--terminal-tag-web-bg) 22%) 44%,
-    color-mix(in srgb, var(--terminal-tag-web-bg) 78%, var(--terminal-tag-terminal-bg) 22%) 56%,
-    color-mix(in srgb, var(--terminal-tag-web-bg) 94%, var(--app-surface-raised, #ffffff) 6%) 100%
-  ) !important;
-}
-
-.terminal-tag--combined :deep(.n-tag__content) {
-  display: inline-flex;
-  align-items: center;
-}
-
-.terminal-tag--combined :deep(.n-tag__icon) {
-  margin-right: 3px;
-}
-
-.terminal-tag-combined-icon {
-  color: var(--terminal-tag-terminal-color);
-}
-
-.terminal-tag-combined-icon.is-web-session {
-  color: var(--terminal-tag-web-color);
-}
-
-.terminal-tag-combined-counts {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
-}
-
-.terminal-tag-combined-count {
-  display: inline-block;
-}
-
-.terminal-tag-combined-count--terminal {
-  color: var(--terminal-tag-terminal-color);
-}
-
-.terminal-tag-combined-separator {
-  display: inline-block;
-  margin: 0 1px;
-  color: var(--app-text-muted, rgba(15, 23, 42, 0.48));
-}
-
-.terminal-tag-combined-count--web {
-  color: var(--terminal-tag-web-color);
-}
-
-.terminal-tag.clickable {
+.project-unpin {
+  position: absolute;
+  top: 50%;
+  right: 3px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: min(var(--ck-radius, 4px), 4px);
+  background: transparent;
   cursor: pointer;
 }
 
-.terminal-tag.clickable:hover {
-  opacity: 0.8;
-  transform: scale(1.05);
+.project-list-row:has(.project-path) .project-unpin {
+  top: calc(50% - (var(--project-line-height) + var(--project-line-gap)) / 2);
 }
 
-.pin-icon-corner {
-  position: absolute;
-  top: 4px;
-  left: 4px;
-  z-index: 1;
-  pointer-events: auto;
-  opacity: 0.85;
-  filter: drop-shadow(0 1px 2px var(--app-shadow, rgba(0, 0, 0, 0.15)));
-  cursor: pointer;
-  transition:
-    opacity 0.2s,
-    transform 0.2s;
+.project-unpin:hover,
+.projects-list-toggle-btn:hover {
+  background: var(--app-surface-hover, rgba(0, 0, 0, 0.05));
 }
 
-.pin-icon-corner.is-compact {
-  top: -5px;
-  left: -5px;
-  display: inline-flex;
+.project-item:focus-visible,
+.project-unpin:focus-visible,
+.projects-list-toggle-btn:focus-visible {
+  outline: 2px solid var(--app-focus-ring, var(--app-accent));
+  outline-offset: -2px;
+}
+
+.projects-list-toggle-wrap {
+  padding: 4px;
+}
+
+.projects-list-toggle-btn {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--app-surface-raised, #ffffff);
-  opacity: 1;
-}
-
-.pin-icon-corner.is-compact svg {
-  width: 12px;
-  height: 12px;
-}
-
-.pin-icon-corner:hover {
-  opacity: 1;
-  transform: scale(1.2);
-}
-
-.project-list-move,
-.project-list-enter-active,
-.project-list-leave-active {
-  transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.project-list-enter-from {
-  transform: translateY(8px);
-}
-
-.project-list-leave-to {
-  transform: translateY(-8px);
-}
-
-.project-list-leave-active {
-  position: absolute;
-  left: 0;
-  right: 0;
-}
-
-.project-check-enter-active,
-.project-check-leave-active {
-  transition:
-    opacity 0.18s var(--project-switch-ease),
-    transform 0.18s var(--project-switch-ease);
-}
-
-.project-check-enter-from,
-.project-check-leave-to {
-  opacity: 0;
-  transform: translateX(-6px) scale(0.9);
+  gap: var(--project-column-gap);
+  width: 100%;
+  padding: 7px 4px;
+  border: 0;
+  border-radius: min(var(--ck-radius, 6px), 6px);
+  background: transparent;
+  color: var(--app-text-secondary, #586170);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
 }
 
 .version-info-container {
   flex-shrink: 0;
-  padding: 12px 16px;
+  min-height: 38px;
+  padding: 6px 8px 6px 10px;
+  box-sizing: border-box;
   border-top: 1px solid var(--app-border, var(--n-border-color));
   background-color: var(--app-sidebar-footer, var(--app-surface, #ffffff));
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   container-type: inline-size;
 }
 
-.version-info-container.is-compact {
-  padding: 12px 10px 14px;
-  justify-content: center;
-}
-
 .version-info {
+  flex: 1 1 auto;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   column-gap: 8px;
   min-width: 0;
+  overflow: hidden;
   text-decoration: none;
   color: inherit;
   background: transparent;
   border: none;
   transition:
-    background-color 0.2s ease,
-    border-color 0.2s ease,
-    box-shadow 0.2s ease,
-    transform 0.2s ease;
+    background-color 0.16s ease,
+    border-color 0.16s ease;
   cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 4px;
-  margin: -4px -8px;
+  padding: 4px;
+  border-radius: 7px;
+  margin: -4px 0 -4px -4px;
   text-align: left;
-}
-
-.version-info.is-compact {
-  display: inline-flex;
-  position: relative;
-  justify-content: center;
-  width: 24px;
-  min-width: 24px;
-  height: 24px;
-  margin: 0;
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
 }
 
 .version-info:hover {
   background-color: var(--app-surface-hover, var(--n-item-color-hover));
 }
 
-.version-info.is-compact:hover {
-  background: transparent;
-  box-shadow: none;
-}
-
-.version-info.is-compact:active {
-  transform: none;
-}
-
 .version-info:focus-visible {
   outline: 2px solid var(--app-focus-ring, #2080f0);
   outline-offset: 2px;
+}
+
+.footer-manage-btn {
+  flex-shrink: 0;
+  opacity: 0.68;
+}
+
+.footer-manage-btn:hover {
+  opacity: 1;
 }
 
 .app-logo-shell {
@@ -1294,73 +1262,70 @@ onMounted(() => {
 
 .version-info-meta {
   min-width: 0;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 6px;
+  overflow: hidden;
 }
 
 .version-info-secondary {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 4px;
-  flex-shrink: 0;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
 }
 
 .version-app-name {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
-}
-
-.app-logo-shell.is-compact {
-  width: 18px;
-  height: 18px;
-  background: transparent;
-  box-shadow: none;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
 }
 
 .version-info :deep(.n-text) {
-  line-height: 1;
-  display: flex;
-  align-items: center;
+  line-height: 1.2;
 }
 
 .version-text--update {
   font-size: 11px;
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.version-text-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.version-update-icon {
+  flex-shrink: 0;
 }
 
 .version-text--plain {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 11px;
 }
 
 .version-update-popover {
   font-size: 12px;
-}
-
-.version-text--update.is-compact {
-  position: absolute;
-  right: -3px;
-  bottom: -2px;
-  width: 16px;
-  height: 16px;
-  justify-content: center;
-  font-size: 0;
-  gap: 0;
-  color: var(--app-text-inverse, #ffffff);
-  background: linear-gradient(
-    135deg,
-    var(--app-warning, #f59e0b) 0%,
-    color-mix(in srgb, var(--app-warning, #f59e0b) 82%, var(--app-error, #f97316) 18%) 100%
-  );
-  border: 2px solid var(--app-surface, var(--app-surface-color, #ffffff));
-  border-radius: 999px;
-  box-shadow: 0 4px 10px var(--app-warning-soft, rgba(249, 115, 22, 0.28));
 }
 
 .app-logo {
@@ -1370,9 +1335,15 @@ onMounted(() => {
   transition: opacity 0.2s ease;
 }
 
-@container (max-width: 188px) {
-  .version-info:not(.is-compact) {
-    align-items: flex-start;
+@container (max-width: 196px) {
+  .version-info {
+    column-gap: 5px;
+    padding-right: 0;
+  }
+
+  .footer-manage-btn {
+    width: 24px;
+    min-width: 24px;
   }
 
   .version-info-meta {
@@ -1389,35 +1360,12 @@ onMounted(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .project-item,
+  .project-initial,
   .version-info,
   .app-logo {
-    transition: none;
-  }
-
-  .version-info.is-compact:hover,
-  .version-info.is-compact:active,
-  .version-info.is-compact:hover .app-logo {
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .project-item,
-  .terminal-tag,
-  .pin-icon-corner,
-  .version-info,
-  .project-list-move,
-  .project-list-enter-active,
-  .project-list-leave-active,
-  .project-check-enter-active,
-  .project-check-leave-active {
     transition-duration: 0.01ms !important;
     animation: none !important;
-  }
-
-  .project-check-enter-from,
-  .project-check-leave-to {
-    transform: none !important;
   }
 }
 </style>

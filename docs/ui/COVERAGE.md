@@ -7,7 +7,7 @@
 | 业务路由 | 现有页面 | 每套静态入口 | 真实主题处理 |
 | --- | --- | --- | --- |
 | `/login` | `LoginView.vue` | `login.html` | 三种新视觉、响应式登录故事区；原有鉴权逻辑不变 |
-| `/` | `ProjectList.vue` / `ProjectBrowser.vue` | `projects.html` | 卡片、网格、表单、导航及状态色 |
+| `/projects` | `ProjectList.vue` / `ProjectBrowser.vue` | `projects.html` | 卡片、网格、表单、导航及状态色（`/` 自动跳转最近项目工作区） |
 | `/project/:id` | `ProjectWorkspace.vue` | `workspace.html` | 会话、输入区、工具状态、面板和导航 |
 | `/project/:id/branches` | `BranchManagement.vue` | `branches.html` | 分支、工作树、相关弹窗 |
 | `/guide` | `UserGuide.vue` | `guide.html` | 阅读宽度、字体、卡片、代码块 |

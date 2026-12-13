@@ -857,7 +857,7 @@ const canExecuteMerge = computed(() => {
 
 function goBackToWorkspace() {
   if (!currentProjectId.value) {
-    router.push({ name: 'projects' });
+    router.push({ path: '/projects' });
   } else {
     router.push({ name: 'project', params: { id: currentProjectId.value } });
   }

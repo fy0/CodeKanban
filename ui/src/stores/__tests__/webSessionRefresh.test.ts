@@ -2799,7 +2799,10 @@ describe('webSession loading behavior', () => {
 
     await store.loadSessions(session.projectId);
 
+    const sent = vi.fn();
+    store.emitter.on('web-session:message-sent', sent);
     const sendPromise = store.sendMessage(session.id, 'Optimistic queued follow-up', [], 'queue');
+    expect(sent).not.toHaveBeenCalled();
 
     expect(store.getPendingInputs(session.id)).toEqual([]);
 
@@ -2848,6 +2851,7 @@ describe('webSession loading behavior', () => {
     });
 
     await sendPromise;
+    expect(sent).toHaveBeenCalledWith({ projectId: session.projectId, sessionId: session.id });
     expect(snapshotMock).not.toHaveBeenCalled();
     expect(store.getPendingInputs(session.id)).toMatchObject([
       {
@@ -3070,7 +3074,10 @@ describe('webSession loading behavior', () => {
     listMock.mockResolvedValue([session]);
     await store.loadSessions(session.projectId);
 
+    const sent = vi.fn();
+    store.emitter.on('web-session:message-sent', sent);
     await store.sendMessage(session.id, 'Queue this now', [], 'redirect');
+    expect(sent).not.toHaveBeenCalled();
     const pendingId = store.getPendingInputs(session.id)[0]?.id ?? '';
     const reorderPromise = store.reorderPendingInput(session.id, pendingId, 'queue', 0);
     const commandSocket = await waitForCommandCount(1);
@@ -3099,6 +3106,7 @@ describe('webSession loading behavior', () => {
     });
     await reorderPromise;
 
+    expect(sent).toHaveBeenCalledTimes(1);
     const queued = store.getPendingInputs(session.id)[0];
     expect(queued).toMatchObject({ id: pendingId, mode: 'queue' });
     expect(queued).not.toHaveProperty('localStaged');
@@ -4188,6 +4196,8 @@ describe('webSession loading behavior', () => {
     await store.openEventStream();
     const eventSocket = findSocket('/api/v1/web-sessions/events');
 
+    const sent = vi.fn();
+    store.emitter.on('web-session:message-sent', sent);
     const firstSend = store.sendMessage(session.id, 'inspect this', ['attachment-1'], undefined, {
       attachments,
     });
@@ -4218,6 +4228,7 @@ describe('webSession loading behavior', () => {
     });
 
     const deliveryError = await firstSend.catch(error => error);
+    expect(sent).not.toHaveBeenCalled();
     expect(isWebSessionMessageDeliveryError(deliveryError)).toBe(true);
     expect(store.getBlocks(session.id)).toEqual([]);
     expect(store.getTimelineBlocks(session.id)).toMatchObject([
@@ -4294,6 +4305,8 @@ describe('webSession loading behavior', () => {
     });
 
     await retrySend;
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveBeenCalledWith({ projectId: session.projectId, sessionId: session.id });
 
     const timeline = store.getTimelineBlocks(session.id);
     const userMessages = timeline.filter(block => block.kind === 'user');

@@ -4,7 +4,6 @@ import { openWebSessionNotificationTarget } from '@/components/web-session/webSe
 
 describe('webSessionNotificationTarget', () => {
   it('opens a web-session deep link without requiring eager session activation', async () => {
-    const addRecentProject = vi.fn();
     const push = vi.fn().mockResolvedValue(undefined);
 
     await expect(
@@ -17,13 +16,10 @@ describe('webSessionNotificationTarget', () => {
           tab: 'notifications',
           webSessionId: 'old-session',
         },
-        addRecentProject,
         push,
       })
     ).resolves.toBe(true);
 
-    expect(addRecentProject).toHaveBeenCalledTimes(1);
-    expect(addRecentProject).toHaveBeenCalledWith('project-1');
     expect(push).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenCalledWith({
       name: 'project',
@@ -36,7 +32,6 @@ describe('webSessionNotificationTarget', () => {
   });
 
   it('ignores incomplete notification events', async () => {
-    const addRecentProject = vi.fn();
     const push = vi.fn().mockResolvedValue(undefined);
 
     await expect(
@@ -45,12 +40,10 @@ describe('webSessionNotificationTarget', () => {
           projectId: 'project-1',
           sessionId: '',
         },
-        addRecentProject,
         push,
       })
     ).resolves.toBe(false);
 
-    expect(addRecentProject).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
   });
 });

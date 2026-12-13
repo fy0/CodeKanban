@@ -33,7 +33,8 @@ export function resolveProjectBadgeLabel(projectName?: string | null, fallback =
 
 export function buildProjectBadgeMap(
   projectIds: Array<string | null | undefined>,
-  getProjectName: (projectId: string) => string
+  getProjectName: (projectId: string) => string,
+  getLabel: (name: string) => string = resolveProjectBadgeLabel
 ) {
   const badgeMap = new Map<string, ProjectBadge>();
 
@@ -45,7 +46,7 @@ export function buildProjectBadgeMap(
     const projectName = getProjectName(projectId) || projectId;
     const badgeIndex = badgeMap.size;
     badgeMap.set(projectId, {
-      label: resolveProjectBadgeLabel(projectName),
+      label: getLabel(projectName),
       color: PROJECT_BADGE_COLORS[badgeIndex % PROJECT_BADGE_COLORS.length],
     });
   });

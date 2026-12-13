@@ -10,7 +10,6 @@ export interface WebSessionNotificationTargetEvent {
 export interface OpenWebSessionNotificationTargetOptions {
   event: WebSessionNotificationTargetEvent;
   query?: LocationQuery | null;
-  addRecentProject: (projectId: string) => void;
   push: (location: RouteLocationRaw) => Promise<unknown>;
 }
 
@@ -28,7 +27,6 @@ export async function openWebSessionNotificationTarget(
     return false;
   }
 
-  options.addRecentProject(projectId);
   await options.push(location);
   return true;
 }
