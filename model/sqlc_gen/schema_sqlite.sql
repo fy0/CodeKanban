@@ -68,6 +68,8 @@ CREATE INDEX "idx_web_sessions_order_index" ON "web_sessions"("order_index");
 CREATE INDEX "idx_web_sessions_worktree_id" ON "web_sessions"("worktree_id");
 CREATE INDEX "idx_web_sessions_project_id" ON "web_sessions"("project_id");
 CREATE INDEX "idx_web_sessions_deleted_at" ON "web_sessions"("deleted_at");
+CREATE INDEX "idx_web_sessions_active_project_activity" ON "web_sessions"("project_id","activity_at" DESC,"id" DESC) WHERE deleted_at IS NULL AND archived_at IS NULL;
+CREATE INDEX "idx_web_sessions_all_activity" ON "web_sessions"("activity_at" DESC,"id" DESC,"project_id") WHERE deleted_at IS NULL;
 
 
 CREATE TABLE "web_session_scheduled_inputs" ("id" text NOT NULL,"created_at" datetime,"updated_at" datetime,"deleted_at" datetime,"web_session_id" text NOT NULL,"action" text NOT NULL DEFAULT "message","target_id" text,"payload_json" text NOT NULL DEFAULT "{}","mode" text NOT NULL DEFAULT "send","text" text,"attachment_ids_json" text NOT NULL DEFAULT "[]","schedule_kind" text NOT NULL DEFAULT "at_time","scheduled_for" datetime NOT NULL,"idle_since" datetime,"blocking_reasons_json" text NOT NULL DEFAULT "[]","condition_error" text NOT NULL DEFAULT "","status" text NOT NULL DEFAULT "scheduled","last_error" text NOT NULL DEFAULT "","sent_at" datetime,"canceled_at" datetime,PRIMARY KEY ("id"));
@@ -90,20 +92,13 @@ CREATE INDEX "idx_web_session_turns_deleted_at" ON "web_session_turns"("deleted_
 
 
 CREATE TABLE "web_session_items" ("id" text NOT NULL,"created_at" datetime,"updated_at" datetime,"deleted_at" datetime,"web_session_id" text NOT NULL,"web_turn_id" text,"source_thread_id" text,"source_turn_id" text,"source_item_id" text,"command_group_id" text,"order_index" integer NOT NULL,"last_event_seq" integer NOT NULL DEFAULT 0,"run_id" text,"run_duration_ms" integer,"run_outcome" text,"item_kind" text NOT NULL,"item_type" text NOT NULL,"role" text,"status" text,"level" text,"text" text,"done" boolean NOT NULL DEFAULT false,"timestamp" datetime,"observed_at" datetime,"attachments_json" text,"tool_json" text,"detail_json" text,"payload_json" text,PRIMARY KEY ("id"));
-CREATE INDEX "idx_web_session_items_observed_at" ON "web_session_items"("observed_at");
-CREATE INDEX "idx_web_session_items_timestamp" ON "web_session_items"("timestamp");
-CREATE INDEX "idx_web_session_items_item_type" ON "web_session_items"("item_type");
-CREATE INDEX "idx_web_session_items_item_kind" ON "web_session_items"("item_kind");
-CREATE INDEX "idx_web_session_items_source_item_id" ON "web_session_items"("source_item_id");
-CREATE INDEX "idx_web_session_items_source_turn_id" ON "web_session_items"("source_turn_id");
-CREATE INDEX "idx_web_session_items_source_thread_id" ON "web_session_items"("source_thread_id");
-CREATE INDEX "idx_web_session_items_web_turn_id" ON "web_session_items"("web_turn_id");
-CREATE INDEX "idx_web_session_items_web_session_id" ON "web_session_items"("web_session_id");
 CREATE INDEX "idx_web_session_item_event" ON "web_session_items"("web_session_id","last_event_seq","order_index");
 CREATE INDEX "idx_web_session_item_group" ON "web_session_items"("web_session_id","command_group_id","source_thread_id","order_index");
 CREATE INDEX "idx_web_session_item_run" ON "web_session_items"("web_session_id","run_id");
 CREATE INDEX "idx_web_session_item_source" ON "web_session_items"("web_session_id","source_thread_id","source_item_id");
 CREATE INDEX "idx_web_session_item_order" ON "web_session_items"("web_session_id","order_index");
+CREATE INDEX "idx_web_session_item_search" ON "web_session_items"("web_session_id","item_kind");
+CREATE INDEX "idx_web_session_item_active_text_search" ON "web_session_items"("web_session_id","item_kind","order_index" DESC,"id" DESC) WHERE deleted_at IS NULL AND text != '';
 CREATE INDEX "idx_web_session_items_deleted_at" ON "web_session_items"("deleted_at");
 
 

@@ -14,7 +14,7 @@ import (
 
 const (
 	defaultSessionSearchScanLimit = 50
-	maxSessionSearchScanLimit     = 100
+	maxSessionSearchScanLimit     = 200
 )
 
 var ErrInvalidSessionSearchCursor = errors.New("invalid session search cursor")
@@ -25,7 +25,14 @@ type sessionSearchCursor struct {
 	Total      int       `json:"total"`
 }
 
-func encodeSessionSearchCursor(record tables.WebSessionTable, total int) string {
+type sessionSearchCandidate struct {
+	ID            string
+	ActivityAt    time.Time
+	Title         string
+	ThreadPreview *string
+}
+
+func encodeSessionSearchCursor(record sessionSearchCandidate, total int) string {
 	payload, err := json.Marshal(sessionSearchCursor{
 		ActivityAt: record.ActivityAt,
 		ID:         record.ID,
@@ -83,7 +90,7 @@ func (m *Manager) SearchSessionsChunk(
 	cursorValue string,
 	scanLimit int,
 ) (SessionSearchChunkResult, error) {
-	db := model.GetDB()
+	db := model.GetReaderDB()
 	if db == nil {
 		return SessionSearchChunkResult{}, model.ErrDBNotInitialized
 	}
@@ -123,16 +130,12 @@ func (m *Manager) SearchSessionsChunk(
 
 	candidatesQuery := scope
 	if !cursor.ActivityAt.IsZero() {
-		candidatesQuery = candidatesQuery.Where(
-			"activity_at < ? OR (activity_at = ? AND id < ?)",
-			cursor.ActivityAt,
-			cursor.ActivityAt,
-			cursor.ID,
-		)
+		candidatesQuery = candidatesQuery.Where("(activity_at, id) < (?, ?)", cursor.ActivityAt, cursor.ID)
 	}
 
-	var candidates []tables.WebSessionTable
+	var candidates []sessionSearchCandidate
 	if err := candidatesQuery.
+		Select("id, activity_at, title, thread_preview").
 		Order("activity_at DESC").
 		Order("id DESC").
 		Limit(scanLimit + 1).
@@ -158,70 +161,86 @@ func (m *Manager) SearchSessionsChunk(
 		result.NextCursor = encodeSessionSearchCursor(candidates[len(candidates)-1], total)
 	}
 
-	matchSources := make(map[string]map[SessionSearchMatchSource]struct{}, len(candidates))
-	addMatchSource := func(sessionID string, source SessionSearchMatchSource) {
-		sources := matchSources[sessionID]
-		if sources == nil {
-			sources = make(map[SessionSearchMatchSource]struct{}, 2)
-			matchSources[sessionID] = sources
-		}
-		sources[source] = struct{}{}
-	}
+	matchSources := make(map[string][]SessionSearchMatchSource, len(candidates))
 	bodyCandidateIDs := make([]string, 0, len(candidates))
 	for _, candidate := range candidates {
 		if strings.Contains(strings.ToLower(candidate.Title), searchQuery) {
-			addMatchSource(candidate.ID, SessionSearchMatchTitle)
+			matchSources[candidate.ID] = append(matchSources[candidate.ID], SessionSearchMatchTitle)
 		}
-		bodyMatched := includeBody &&
-			candidate.ThreadPreview != nil &&
-			strings.Contains(strings.ToLower(*candidate.ThreadPreview), searchQuery)
-		if bodyMatched {
-			addMatchSource(candidate.ID, SessionSearchMatchBody)
+		if !includeBody {
+			continue
 		}
-		if includeBody && !bodyMatched {
+		if candidate.ThreadPreview != nil && strings.Contains(strings.ToLower(*candidate.ThreadPreview), searchQuery) {
+			matchSources[candidate.ID] = append(matchSources[candidate.ID], SessionSearchMatchBody)
+		} else {
 			bodyCandidateIDs = append(bodyCandidateIDs, candidate.ID)
 		}
 	}
 
-	if includeBody && len(bodyCandidateIDs) > 0 {
+	if len(bodyCandidateIDs) > 0 {
+		query, args := sessionSearchBodyQuery(bodyCandidateIDs, searchQuery, messagesOnly)
 		var rows []struct {
 			WebSessionID string
 		}
-		bodyQuery := db.WithContext(ctx).
-			Model(&tables.WebSessionItemTable{}).
-			Select("web_session_id").
-			Where("web_session_id IN ?", bodyCandidateIDs)
-		if messagesOnly {
-			// Reasoning and tool output are separate tool items, not ordinary replies.
-			bodyQuery = bodyQuery.Where("item_kind IN ?", []string{"user", "assistant"})
-		}
-		if err := bodyQuery.
-			Where("instr(lower(coalesce(text, '')), ?) > 0", searchQuery).
-			Group("web_session_id").
-			Scan(&rows).Error; err != nil {
+		if err := db.WithContext(ctx).Raw(query, args...).Scan(&rows).Error; err != nil {
 			return SessionSearchChunkResult{}, err
 		}
 		for _, row := range rows {
-			addMatchSource(row.WebSessionID, SessionSearchMatchBody)
+			matchSources[row.WebSessionID] = append(matchSources[row.WebSessionID], SessionSearchMatchBody)
 		}
 	}
 
+	matchedIDs := make([]string, 0, len(matchSources))
 	for _, candidate := range candidates {
-		sources := matchSources[candidate.ID]
-		if len(sources) == 0 {
-			continue
+		if len(matchSources[candidate.ID]) > 0 {
+			matchedIDs = append(matchedIDs, candidate.ID)
 		}
-		summary := m.mapSessionSummary(candidate)
-		if _, ok := sources[SessionSearchMatchTitle]; ok {
-			summary.SearchMatchSources = append(summary.SearchMatchSources, SessionSearchMatchTitle)
+	}
+	if len(matchedIDs) == 0 {
+		return result, nil
+	}
+	var records []tables.WebSessionTable
+	if err := db.WithContext(ctx).Where("id IN ?", matchedIDs).Find(&records).Error; err != nil {
+		return SessionSearchChunkResult{}, err
+	}
+	byID := make(map[string]tables.WebSessionTable, len(records))
+	for _, record := range records {
+		byID[record.ID] = record
+	}
+	contextConfig := m.cachedCodexSessionContextConfig()
+	for _, id := range matchedIDs {
+		if record, ok := byID[id]; ok {
+			summary := m.mapSessionSummaryWithContext(record, contextConfig)
+			summary.SearchMatchSources = matchSources[id]
+			result.Items = append(result.Items, summary)
 		}
-		if _, ok := sources[SessionSearchMatchBody]; ok {
-			summary.SearchMatchSources = append(summary.SearchMatchSources, SessionSearchMatchBody)
-		}
-		result.Items = append(result.Items, summary)
 	}
 	if err := m.decorateScheduledInputState(ctx, result.Items); err != nil {
 		return SessionSearchChunkResult{}, err
 	}
 	return result, nil
+}
+
+func sessionSearchBodyQuery(candidateIDs []string, query string, messagesOnly bool) (string, []any) {
+	values := strings.TrimSuffix(strings.Repeat("(?),", len(candidateIDs)), ",")
+	kindFilter := ""
+	if messagesOnly {
+		kindFilter = " AND i.item_kind IN ('user', 'assistant')"
+	}
+	args := make([]any, 0, len(candidateIDs)+1)
+	for _, id := range candidateIDs {
+		args = append(args, id)
+	}
+	args = append(args, query)
+	return `WITH candidates(web_session_id) AS (VALUES ` + values + `)
+		SELECT c.web_session_id
+		FROM candidates c
+		WHERE EXISTS (
+			SELECT 1
+			FROM web_session_items i
+			WHERE i.web_session_id = c.web_session_id` + kindFilter + `
+			  AND i.deleted_at IS NULL
+			  AND i.text != ''
+			  AND instr(lower(i.text), ?) > 0
+		)`, args
 }

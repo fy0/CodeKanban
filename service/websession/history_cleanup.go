@@ -217,6 +217,9 @@ func (m *Manager) RunHistoryCleanup(ctx context.Context, params HistoryCleanupPa
 		}
 	}
 	model_base.FlushWAL(db)
+	if err := model.RefreshWebSessionSearchStats(db.WithContext(ctx)); err != nil {
+		m.logger.Warn("failed to refresh web session search statistics", zap.Error(err))
+	}
 	plan.stats.Storage = m.loadHistoryCleanupStorageStats(ctx, db)
 	cleanupSucceeded = true
 

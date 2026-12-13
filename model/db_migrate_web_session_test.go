@@ -3,10 +3,97 @@ package model
 import (
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"code-kanban/model/tables"
 )
+
+func TestMigrateWebSessionSearchIndexesKindsAndStats(t *testing.T) {
+	dsn := filepath.Join(t.TempDir(), "web-session-search-migration.db")
+	if err := InitWithDSN(dsn, 0, true); err != nil {
+		t.Fatalf("InitWithDSN: %v", err)
+	}
+	t.Cleanup(DBClose)
+
+	legacyRedundantIndexes := []struct {
+		name   string
+		column string
+	}{
+		{"idx_web_session_items_web_session_id", "web_session_id"},
+		{"idx_web_session_items_web_turn_id", "web_turn_id"},
+		{"idx_web_session_items_source_thread_id", "source_thread_id"},
+		{"idx_web_session_items_source_turn_id", "source_turn_id"},
+		{"idx_web_session_items_source_item_id", "source_item_id"},
+		{"idx_web_session_items_item_kind", "item_kind"},
+		{"idx_web_session_items_item_type", "item_type"},
+		{"idx_web_session_items_timestamp", "timestamp"},
+		{"idx_web_session_items_observed_at", "observed_at"},
+	}
+	for _, idx := range legacyRedundantIndexes {
+		if err := db.Exec("CREATE INDEX " + idx.name + " ON web_session_items(" + idx.column + ")").Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	session := tables.WebSessionTable{ProjectID: "project-1"}
+	if err := db.Create(&session).Error; err != nil {
+		t.Fatal(err)
+	}
+	items := []tables.WebSessionItemTable{
+		{WebSessionID: session.ID, OrderIndex: 1, ItemKind: "user", Text: "message"},
+		{WebSessionID: session.ID, OrderIndex: 2, ItemKind: "\tUSER ", Text: "message"},
+		{WebSessionID: session.ID, OrderIndex: 3, ItemKind: " Assistant ", Text: "reply"},
+		{WebSessionID: session.ID, OrderIndex: 4, ItemKind: " Tool ", Text: ""},
+	}
+	if err := db.Create(&items).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Delete(&items[3]).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	DBMigrate(true)
+
+	for _, idx := range legacyRedundantIndexes {
+		if db.Migrator().HasIndex(&tables.WebSessionItemTable{}, idx.name) {
+			t.Fatalf("redundant index %s remains after migration", idx.name)
+		}
+	}
+	for name, definition := range map[string]string{
+		"idx_web_session_item_active_text_search":  "ON web_session_items(web_session_id, item_kind, order_index DESC, id DESC) WHERE deleted_at IS NULL AND text != ''",
+		"idx_web_sessions_active_project_activity": "ON web_sessions(project_id, activity_at DESC, id DESC) WHERE deleted_at IS NULL AND archived_at IS NULL",
+		"idx_web_sessions_all_activity":            "ON web_sessions(activity_at DESC, id DESC, project_id) WHERE deleted_at IS NULL",
+	} {
+		var ddl string
+		if err := db.Raw("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?", name).Scan(&ddl).Error; err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(strings.Join(strings.Fields(ddl), " "), definition) {
+			t.Errorf("%s definition = %q, want columns and predicate %q", name, ddl, definition)
+		}
+		var stats string
+		if err := db.Raw("SELECT stat FROM sqlite_stat1 WHERE idx = ?", name).Scan(&stats).Error; err != nil {
+			t.Fatal(err)
+		}
+		if stats == "" {
+			t.Errorf("no sqlite_stat1 entry for %s", name)
+		}
+	}
+
+	var kinds []string
+	if err := db.Unscoped().Model(&tables.WebSessionItemTable{}).Order("order_index").Pluck("item_kind", &kinds).Error; err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"user", "user", "assistant", "tool"}; !reflect.DeepEqual(kinds, want) {
+		t.Fatalf("normalized kinds = %v, want %v", kinds, want)
+	}
+	if changed, err := migrateWebSessionSearchIndexes(); err != nil || changed {
+		t.Fatalf("second index migration = (%v, %v), want (false, nil)", changed, err)
+	}
+	if needsRefresh, err := needsWebSessionSearchStatsRefresh(db); err != nil || needsRefresh {
+		t.Fatalf("needsWebSessionSearchStatsRefresh after migration = (%v, %v), want (false, nil)", needsRefresh, err)
+	}
+}
 
 func TestBackfillWebSessionItemCommandGroupIDs(t *testing.T) {
 	dsn := filepath.Join(t.TempDir(), "command-group-backfill.db")

@@ -76,14 +76,25 @@ func DBInitReadOnly(dsn string, logLevel logger.LogLevel) (*gorm.DB, error) {
 			_ = sqlDB.Close()
 			return nil, fmt.Errorf("设置 SQLite 只读 busy_timeout 失败: %w", connErr)
 		}
+		for _, pragma := range []string{"PRAGMA cache_size = -32768", "PRAGMA temp_store = MEMORY"} {
+			if _, connErr = connection.ExecContext(ctx, pragma); connErr != nil {
+				_ = sqlDB.Close()
+				return nil, fmt.Errorf("设置 SQLite 只读 %s 失败: %w", pragma, connErr)
+			}
+		}
+		_, _ = connection.ExecContext(ctx, "PRAGMA mmap_size = 268435456")
 	}
 	return db, nil
 }
 
+func sqliteInMemory(dsn string) bool {
+	lower := strings.ToLower(dsn)
+	return dsn == ":memory:" || strings.HasPrefix(lower, "file::memory:") || strings.Contains(lower, "mode=memory")
+}
+
 func sqliteReadOnlyDSN(dsn string) (string, bool, error) {
 	value := strings.TrimSpace(strings.TrimPrefix(dsn, "sqlite://"))
-	lower := strings.ToLower(value)
-	if value == "" || value == ":memory:" || strings.HasPrefix(lower, "file::memory:") || strings.Contains(lower, "mode=memory") {
+	if value == "" || sqliteInMemory(value) {
 		return "", false, nil
 	}
 	base, rawQuery, _ := strings.Cut(value, "?")
@@ -165,6 +176,15 @@ func DBInit(dsn string, logLevel logger.LogLevel) (*gorm.DB, error) {
 		if result := db.Exec("PRAGMA journal_mode=WAL"); result.Error != nil {
 			_ = sqlDB.Close()
 			return nil, fmt.Errorf("启用 SQLite WAL 失败: %w", result.Error)
+		}
+		for _, pragma := range []string{"PRAGMA cache_size = -32768", "PRAGMA temp_store = MEMORY"} {
+			if result := db.Exec(pragma); result.Error != nil {
+				_ = sqlDB.Close()
+				return nil, fmt.Errorf("设置 SQLite %s 失败: %w", pragma, result.Error)
+			}
+		}
+		if !sqliteInMemory(dsn) {
+			_ = db.Exec("PRAGMA mmap_size = 268435456")
 		}
 	}
 
