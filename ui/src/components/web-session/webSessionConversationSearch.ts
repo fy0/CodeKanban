@@ -1,5 +1,6 @@
 import type { SessionConversationSearchMatch } from '@/api/webSession';
 import type { WebSessionBlock } from '@/stores/webSession';
+import { stripMagicContextTags } from '@/utils/magicContextTags';
 import { renderMarkdown } from '@/utils/markdown';
 
 export type WebSessionConversationSearchFilters = {
@@ -138,6 +139,44 @@ export function findWebSessionConversationSearchMatches(
     );
 }
 
+function escapeConversationSearchHtml(value: string) {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+const MARKDOWN_PUNCTUATION_ESCAPE_PATTERN = /\\([\\`*_{}[\]()#+\-.!~|>])/g;
+const HTML_ENTITY_PATTERN = /&(?:#\d+|#x[0-9a-f]+|[a-z]+);/i;
+
+export function textMightContainConversationSearchQuery(text: string, query: string) {
+  const normalizedQuery = normalizeWebSessionConversationSearchQuery(query);
+  if (!normalizedQuery || !text) {
+    return false;
+  }
+  const lowered = stripMagicContextTags(text).toLowerCase();
+  if (lowered.includes(normalizedQuery)) {
+    return true;
+  }
+  if (
+    lowered.includes('\\') &&
+    lowered.replace(MARKDOWN_PUNCTUATION_ESCAPE_PATTERN, '$1').includes(normalizedQuery)
+  ) {
+    return true;
+  }
+  if (/[&<>"']/.test(normalizedQuery)) {
+    if (lowered.includes(escapeConversationSearchHtml(normalizedQuery))) {
+      return true;
+    }
+  }
+  if (lowered.includes('&') && HTML_ENTITY_PATTERN.test(lowered)) {
+    return true;
+  }
+  return false;
+}
+
 export function countWebSessionConversationSearchHighlights(html: string) {
   return html.split('<mark class="markdown-search-highlight">').length - 1;
 }
@@ -148,6 +187,9 @@ export function countWebSessionConversationSearchOccurrences(
 ) {
   if (!query) return 0;
   if (block.kind === 'user' || block.kind === 'assistant') {
+    if (!textMightContainConversationSearchQuery(block.text, query)) {
+      return 0;
+    }
     return countWebSessionConversationSearchHighlights(
       renderMarkdown(block.text, { textHighlightQuery: query, repairMalformedOuterFence: true })
     );
@@ -156,27 +198,81 @@ export function countWebSessionConversationSearchOccurrences(
   return resolveWebSessionConversationSearchText(block).includes(query.toLowerCase()) ? 1 : 0;
 }
 
+function hasThreadCompatibleKey(
+  index: Map<string, Set<string>>,
+  key: string | undefined,
+  threadId: string
+) {
+  if (!key) {
+    return false;
+  }
+  const threads = index.get(key);
+  if (!threads) {
+    return false;
+  }
+  return !threadId || threads.has('') || threads.has(threadId);
+}
+
+function recordThreadKey(
+  index: Map<string, Set<string>>,
+  key: string | undefined,
+  threadId: string
+) {
+  if (!key) {
+    return;
+  }
+  let threads = index.get(key);
+  if (!threads) {
+    threads = new Set<string>();
+    index.set(key, threads);
+  }
+  threads.add(threadId);
+}
+
 export function mergeWebSessionConversationSearchMatches(
   localMatches: WebSessionConversationSearchMatch[],
   remoteMatches: SessionConversationSearchMatch[],
   query = ''
 ): WebSessionConversationSearchMatch[] {
   const merged = [...localMatches];
+  const seenIds = new Map<string, Set<string>>();
+  const seenToolIds = new Map<string, Set<string>>();
+  const seenCommandGroupIds = new Map<string, Set<string>>();
+  const recordMatch = (match: WebSessionConversationSearchMatch) => {
+    const threadId = match.sourceThreadId ?? '';
+    recordThreadKey(seenIds, match.id, threadId);
+    recordThreadKey(seenToolIds, match.toolId, threadId);
+    recordThreadKey(seenCommandGroupIds, match.commandGroupId, threadId);
+  };
+  for (const existing of merged) {
+    recordMatch(existing);
+  }
+
   for (const match of remoteMatches) {
+    const threadId = match.sourceThreadId ?? '';
     // Loaded content owns all its occurrences. A remote card must never collapse
     // those occurrences back into a single result or replace its visible key.
-    if (merged.some(existing => areWebSessionConversationSearchBlocksEquivalent(existing, match))) {
+    if (
+      hasThreadCompatibleKey(seenIds, match.id, threadId) ||
+      hasThreadCompatibleKey(seenToolIds, match.toolId, threadId) ||
+      hasThreadCompatibleKey(seenCommandGroupIds, match.commandGroupId, threadId)
+    ) {
       continue;
     }
     const count =
       query && typeof match.text === 'string'
-        ? countWebSessionConversationSearchHighlights(
-            renderMarkdown(match.text, {
-              textHighlightQuery: query,
-              repairMalformedOuterFence: true,
-            })
-          )
+        ? textMightContainConversationSearchQuery(match.text, query)
+          ? countWebSessionConversationSearchHighlights(
+              renderMarkdown(match.text, {
+                textHighlightQuery: query,
+                repairMalformedOuterFence: true,
+              })
+            )
+          : 0
         : 1;
+    if (count > 0) {
+      recordMatch(match);
+    }
     for (let occurrenceIndex = 0; occurrenceIndex < count; occurrenceIndex += 1) {
       merged.push({ ...match, occurrenceIndex });
     }

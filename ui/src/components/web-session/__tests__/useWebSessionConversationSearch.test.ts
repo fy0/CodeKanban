@@ -31,7 +31,11 @@ function block(id: string, text: string, orderIndex = 1): WebSessionBlock {
   };
 }
 
-function harness(initialBlocks = [block('message', 'plan **PLAN** and plan again')]) {
+function harness(
+  initialBlocks = [block('message', 'plan **PLAN** and plan again')],
+  includeRemoteMatch?: Parameters<typeof useWebSessionConversationSearch>[0]['includeRemoteMatch'],
+  allBlocks?: WebSessionBlock[]
+) {
   const blocks = ref(initialBlocks);
   const scroll = vi.fn();
   const loadHistory = vi.fn(async () => false);
@@ -42,7 +46,8 @@ function harness(initialBlocks = [block('message', 'plan **PLAN** and plan again
         search = useWebSessionConversationSearch({
           currentSession: ref({ id: 'session', projectId: 'project' }),
           visibleBlocks: blocks,
-          allBlocks: blocks,
+          allBlocks: allBlocks ? ref(allBlocks) : blocks,
+          includeRemoteMatch,
           isActive: true,
           translate: key => key,
           onOpen: () => {},
@@ -74,6 +79,41 @@ function harness(initialBlocks = [block('message', 'plan **PLAN** and plan again
 }
 
 describe('conversation search occurrence navigation', () => {
+  it('excludes remote child results from the main conversation before navigating', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.mocked(webSessionApi.searchConversation).mockResolvedValue({
+      items: [
+        { id: 'hidden', sourceThreadId: 'child', kind: 'assistant', orderIndex: 1, text: 'plan' },
+        { id: 'visible', sourceThreadId: 'root', kind: 'user', orderIndex: 2, text: 'plan' },
+      ],
+      done: true,
+      total: 2,
+    });
+    const { search } = harness([], match => match.sourceThreadId !== 'child');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(search.matches.value.map(match => match.id)).toEqual(['visible']);
+  });
+
+  it('ignores an already loaded hidden delegation instead of scrolling to its neighbor', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.mocked(webSessionApi.searchConversation).mockResolvedValue({
+      items: [{ id: 'delegate', kind: 'tool', sourceThreadId: 'root', orderIndex: 2, text: 'plan' }],
+      done: true,
+      total: 1,
+    });
+    const neighbor = block('visible', 'unrelated');
+    const { search, scroll, loadHistory } = harness([neighbor], undefined, [
+      neighbor,
+      { ...block('delegate', 'plan', 2), kind: 'tool', itemType: 'sub_agent_tool_call' },
+    ]);
+    search.filters.value.tools = true;
+    await vi.advanceTimersByTimeAsync(400);
+    expect(webSessionApi.searchConversation).toHaveBeenCalled();
+    expect(search.matches.value).toEqual([]);
+    expect(scroll).not.toHaveBeenCalled();
+    expect(loadHistory).not.toHaveBeenCalled();
+  });
+
   it('visits every occurrence and wraps without leaving multiple active marks', async () => {
     const { search, wrapper, scroll } = harness();
     await flushPromises();
@@ -131,7 +171,7 @@ describe('conversation search occurrence navigation', () => {
     const { search, wrapper } = harness();
     await flushPromises();
     await search.navigate('previous');
-    await vi.advanceTimersByTimeAsync(3000);
+    await vi.advanceTimersByTimeAsync(400);
     expect(search.resultLabel.value).toBe('4 / 5');
     expect(wrapper.findAll('mark')[1]!.attributes('data-search-active')).toBe('true');
   });
@@ -148,7 +188,7 @@ describe('conversation search occurrence navigation', () => {
       blocks.value = [block('older', 'plan plan', 0)];
       return true;
     });
-    await vi.advanceTimersByTimeAsync(3000);
+    await vi.advanceTimersByTimeAsync(400);
     await flushPromises();
     expect(search.resultLabel.value).toBe('2 / 2');
     expect(scroll).toHaveBeenLastCalledWith('older', wrapper.findAll('mark')[1]!.element);
@@ -171,7 +211,7 @@ describe('conversation search occurrence navigation', () => {
           finish = resolve;
         })
     );
-    await vi.advanceTimersByTimeAsync(3000);
+    await vi.advanceTimersByTimeAsync(400);
     expect(loadHistory).toHaveBeenCalledOnce();
     search.close();
     blocks.value = [block('older', 'plan plan', 0)];
@@ -209,7 +249,7 @@ describe('conversation search occurrence navigation', () => {
       },
     ]);
     search.filters.value.system = true;
-    await vi.advanceTimersByTimeAsync(3000);
+    await vi.advanceTimersByTimeAsync(400);
     await flushPromises();
     expect(search.matches.value).toHaveLength(1);
     expect(search.matches.value[0]!.id).toBe('request');
@@ -244,9 +284,32 @@ describe('conversation search occurrence navigation', () => {
       },
     ]);
     search.filters.value.tools = true;
-    await vi.advanceTimersByTimeAsync(3000);
+    await vi.advanceTimersByTimeAsync(400);
     await flushPromises();
     expect(search.matches.value).toHaveLength(1);
     expect(scroll).toHaveBeenLastCalledWith('latest-tool', undefined);
+  });
+
+  it('starts remote conversation search after 400ms and marks visible state', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.mocked(webSessionApi.searchConversation).mockResolvedValue({
+      items: [{ id: 'older', kind: 'user', orderIndex: 0, text: 'plan' }],
+      done: true,
+      total: 1,
+    });
+    const { search, blocks } = harness([
+      block('first', 'unrelated message', 1),
+      block('second', 'plan **PLAN**', 2),
+    ]);
+    await flushPromises();
+    expect(search.isBlockMatch(blocks.value[0]!)).toBe(false);
+    expect(search.isBlockMatch(blocks.value[1]!)).toBe(true);
+    expect(search.isBlockActive(blocks.value[1]!)).toBe(true);
+    expect(webSessionApi.searchConversation).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(400);
+    await flushPromises();
+    expect(webSessionApi.searchConversation).toHaveBeenCalledOnce();
+    expect(search.matches.value).toHaveLength(3);
   });
 });

@@ -1,69 +1,12 @@
-import { readFileSync } from 'node:fs';
-import { useDebounceFn } from '@vueuse/core';
 import { flushPromises } from '@vue/test-utils';
-import { computed, effectScope, nextTick, reactive, ref, watch, type Ref } from 'vue';
-import ts from 'typescript';
+import { effectScope, nextTick, reactive, ref } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { SessionSearchChunkResult, webSessionApi } from '@/api/webSession';
-import {
-  mergeWebSessionSidebarSearchPage,
-  normalizeWebSessionSidebarSearchQuery,
-} from '@/components/web-session/webSessionSidebarSearch';
-import {
-  resolveWebSessionSidebarProjectIds,
-  resolveWebSessionSidebarProjectIdsKey,
-  type WebSessionSidebarScope,
-} from '@/components/web-session/webSessionSidebarScope';
+import type { WebSessionSidebarScope } from '../webSessionSidebarScope';
+import { useWebSessionSidebarSearch } from '../useWebSessionSidebarSearch';
 import type { WebSessionSummary } from '@/types/models';
 
-const panelSource = readFileSync(new URL('../WebSessionPanel.vue', import.meta.url), 'utf8');
-const setupSource = panelSource.split('<script setup lang="ts">')[1]!.split('</script>')[0]!;
-const parsedSource = ts.createSourceFile('panel.ts', setupSource, ts.ScriptTarget.Latest, true);
-const selectedNames = new Set([
-  'createSidebarSearchState',
-  'sidebarSearchState',
-  'sidebarSearchRequestVersion',
-  'sidebarSearchAbortController',
-  'normalizedSidebarSearchQuery',
-  'sidebarProjectIdsToLoad',
-  'sidebarVisibleProjectIds',
-  'sidebarSearchScopeKey',
-  'cancelSidebarSearchRequest',
-  'clearSidebarSearchState',
-  'loadSidebarSearch',
-  'scheduleSidebarSearch',
-]);
-// Exercise the panel's request loop and watcher without mounting its unrelated UI.
-const searchSource = parsedSource.statements
-  .filter(statement => {
-    if (ts.isFunctionDeclaration(statement)) return selectedNames.has(statement.name?.text ?? '');
-    if (ts.isVariableStatement(statement)) {
-      return statement.declarationList.declarations.some(
-        declaration => ts.isIdentifier(declaration.name) && selectedNames.has(declaration.name.text)
-      );
-    }
-    return (
-      ts.isExpressionStatement(statement) &&
-      ts.isCallExpression(statement.expression) &&
-      statement.expression.expression.getText(parsedSource) === 'watch' &&
-      statement.getText(parsedSource).includes('scheduleSidebarSearch()')
-    );
-  })
-  .map(statement => statement.getText(parsedSource))
-  .join('\n');
-const compiledSource = ts.transpileModule(searchSource, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-}).outputText;
-
-type SearchState = {
-  items: WebSessionSummary[];
-  scanned: number;
-  total: number;
-  loading: boolean;
-  done: boolean;
-  error: boolean;
-};
 type SearchRequest = {
   data: Parameters<typeof webSessionApi.search>[0];
   signal: AbortSignal;
@@ -83,16 +26,6 @@ function createHarness(scope: WebSessionSidebarScope = 'all') {
     return new Promise(resolve => requests.push({ data, signal: options!.signal!, resolve }));
   });
   const dependencies = {
-    computed,
-    ref,
-    watch,
-    useDebounceFn,
-    normalizeWebSessionSidebarSearchQuery,
-    resolveWebSessionSidebarProjectIds,
-    resolveWebSessionSidebarProjectIdsKey,
-    mergeWebSessionSidebarSearchPage,
-    isAbortLikeError: (error: unknown) => error instanceof Error && error.name === 'AbortError',
-    SIDEBAR_SEARCH_SCAN_LIMIT: 50,
     props: reactive({ projectId: 'project-1' }),
     projectStore: reactive({
       projects: [{ id: 'project-1' }, { id: 'project-2' }, { id: 'project-3' }],
@@ -103,23 +36,24 @@ function createHarness(scope: WebSessionSidebarScope = 'all') {
     sidebarSearchArchived: ref(false),
     sidebarSearchBody: ref(true),
     sidebarSearchMessagesOnly: ref(true),
-    webSessionApi: { search },
   };
-  const initialize = new Function(
-    ...Object.keys(dependencies),
-    compiledSource + '\nreturn { sidebarSearchState, cancelSidebarSearchRequest };'
-  );
   const effect = effectScope();
-  const bindings = effect.run(() => initialize(...Object.values(dependencies))) as {
-    sidebarSearchState: Ref<SearchState>;
-    cancelSidebarSearchRequest: () => void;
-  };
-  cleanups.push(() => {
-    effect.stop();
-    bindings.cancelSidebarSearchRequest();
-    vi.clearAllTimers();
-  });
-  return { ...dependencies, ...bindings, search, requests };
+  const { props, projectStore } = dependencies;
+  const bindings = effect.run(() =>
+    useWebSessionSidebarSearch({
+      currentProjectId: () => props.projectId,
+      projectIds: () =>
+        [...projectStore.recentProjects, ...projectStore.projects].map(project => project.id),
+      scope: dependencies.sidebarScope,
+      query: dependencies.sidebarSearchQuery,
+      includeArchived: dependencies.sidebarSearchArchived,
+      includeBody: dependencies.sidebarSearchBody,
+      messagesOnly: dependencies.sidebarSearchMessagesOnly,
+      search,
+    })
+  )!;
+  cleanups.push(() => effect.stop());
+  return { ...dependencies, ...bindings, search, requests, stop: () => effect.stop() };
 }
 
 async function startSearch(harness: ReturnType<typeof createHarness>) {
@@ -140,6 +74,15 @@ function chunk(id: string, nextCursor?: string): SessionSearchChunkResult {
 }
 
 describe('WebSessionPanel sidebar search across session switches', () => {
+  it('cancels the debounced search when the sidebar is disposed', async () => {
+    const harness = createHarness();
+    harness.sidebarSearchQuery.value = 'pending';
+    await nextTick();
+    harness.stop();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(harness.search).not.toHaveBeenCalled();
+  });
+
   it('continues pagination and preserves progress when all-scope projects reorder', async () => {
     const harness = createHarness();
     await startSearch(harness);

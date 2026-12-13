@@ -9,6 +9,7 @@ import {
   mergeWebSessionConversationSearchMatches,
   resolveWebSessionConversationSearchMatchIndex,
   shouldHandleWebSessionConversationSearchShortcut,
+  textMightContainConversationSearchQuery,
   type WebSessionConversationSearchFilters,
 } from '@/components/web-session/webSessionConversationSearch';
 
@@ -360,5 +361,15 @@ describe('webSessionConversationSearch', () => {
     ];
 
     expect(resolveWebSessionConversationSearchMatchIndex(matches, null, Number.MAX_VALUE)).toBe(1);
+  });
+
+  it('pre-filters text accurately including Magic Context markers, Markdown escapes, and HTML entities', () => {
+    expect(textMightContainConversationSearchQuery('hello world', 'WORLD')).toBe(true);
+    expect(textMightContainConversationSearchQuery('hello world', 'missing')).toBe(false);
+    expect(textMightContainConversationSearchQuery('pl§12§an text', 'plan')).toBe(true);
+    expect(textMightContainConversationSearchQuery('use &lt;div&gt; here', '<div>')).toBe(true);
+    expect(textMightContainConversationSearchQuery('foo\\_bar', 'foo_bar')).toBe(true);
+    expect(textMightContainConversationSearchQuery('a && b', 'missing')).toBe(false);
+    expect(textMightContainConversationSearchQuery('a&nbsp;b', 'a\u00a0b')).toBe(true);
   });
 });

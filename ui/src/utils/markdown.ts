@@ -168,14 +168,31 @@ function highlightRenderedTextSegment(value: string, matcher: RegExp) {
   return value.replace(matcher, match => `<mark class="markdown-search-highlight">${match}</mark>`);
 }
 
+function renderedHtmlMightContainQuery(html: string, normalizedQuery: string) {
+  const lowered = html.toLowerCase();
+  const loweredQuery = normalizedQuery.toLowerCase();
+  if (lowered.includes(loweredQuery)) {
+    return true;
+  }
+  const escapedQuery = escapeHtml(normalizedQuery).toLowerCase();
+  return escapedQuery !== loweredQuery && lowered.includes(escapedQuery);
+}
+
 /**
  * Rendered HTML is cached because the whole timeline re-renders on every stream
  * delta: without it, every visible block re-parses its markdown on each update.
  * The key is the original string so an unchanged block hits the cache by
  * identity instead of rebuilding a composite key out of the whole body.
+ * Outer variant buckets are also LRU-bounded so repeated search queries never
+ * retain unbounded HTML caches.
  */
-function createRenderedHtmlCache(limit: number) {
+function createRenderedHtmlCache(entryLimit: number, bucketLimit = 16) {
   const buckets = new Map<string, Map<string, string>>();
+
+  function touchBucket(variant: string, bucket: Map<string, string>) {
+    buckets.delete(variant);
+    buckets.set(variant, bucket);
+  }
 
   return {
     read(variant: string, value: string) {
@@ -184,7 +201,8 @@ function createRenderedHtmlCache(limit: number) {
       if (cached === undefined || !bucket) {
         return undefined;
       }
-      // Keep the most recently used entries when trimming.
+      // Keep the most recently used entries and variants when trimming.
+      touchBucket(variant, bucket);
       bucket.delete(value);
       bucket.set(value, cached);
       return cached;
@@ -193,41 +211,61 @@ function createRenderedHtmlCache(limit: number) {
       let bucket = buckets.get(variant);
       if (!bucket) {
         bucket = new Map<string, string>();
-        buckets.set(variant, bucket);
       }
+      touchBucket(variant, bucket);
+      bucket.delete(value);
       bucket.set(value, html);
-      while (bucket.size > limit) {
+      while (bucket.size > entryLimit) {
         const oldest = bucket.keys().next().value;
         if (oldest === undefined) {
           break;
         }
         bucket.delete(oldest);
       }
+      while (buckets.size > bucketLimit) {
+        const oldestVariant = buckets.keys().next().value;
+        if (oldestVariant === undefined || oldestVariant === variant) {
+          break;
+        }
+        buckets.delete(oldestVariant);
+      }
       return html;
     },
   };
 }
 
-const plainTextHtmlCache = createRenderedHtmlCache(60);
-const markdownHtmlCache = createRenderedHtmlCache(60);
-
-function highlightVariantKey(query?: string) {
-  return query ?? '';
-}
+const plainTextHtmlCache = createRenderedHtmlCache(120, 16);
+const markdownHtmlCache = createRenderedHtmlCache(120, 16);
 
 export function renderHighlightedPlainText(value: string, query?: string) {
   if (!value) {
     return '';
   }
-  const variant = highlightVariantKey(query);
-  const cached = plainTextHtmlCache.read(variant, value);
-  if (cached !== undefined) {
-    return cached;
+  const normalizedQuery = (query ?? '').trim();
+  if (!normalizedQuery) {
+    const cachedPlain = plainTextHtmlCache.read('', value);
+    if (cachedPlain !== undefined) {
+      return cachedPlain;
+    }
+    return plainTextHtmlCache.write('', value, escapeHtml(stripMagicContextTags(value)));
+  }
+
+  const cachedHighlighted = plainTextHtmlCache.read(normalizedQuery, value);
+  if (cachedHighlighted !== undefined) {
+    return cachedHighlighted;
+  }
+
+  let escaped = plainTextHtmlCache.read('', value);
+  if (escaped === undefined) {
+    escaped = plainTextHtmlCache.write('', value, escapeHtml(stripMagicContextTags(value)));
+  }
+  if (!renderedHtmlMightContainQuery(escaped, normalizedQuery)) {
+    return escaped;
   }
   return plainTextHtmlCache.write(
-    variant,
+    normalizedQuery,
     value,
-    highlightRenderedText(escapeHtml(stripMagicContextTags(value)), query ?? '')
+    highlightRenderedText(escaped, normalizedQuery)
   );
 }
 
@@ -427,7 +465,7 @@ function getMarkdownRenderer(options: RenderMarkdownOptions = {}) {
   return renderer;
 }
 
-function markdownOptionsVariantKey(options: RenderMarkdownOptions = {}) {
+function markdownBaseOptionsVariantKey(options: RenderMarkdownOptions = {}) {
   return JSON.stringify({
     imageWorkingDirectory: options.imageWorkingDirectory || '',
     disableCodeHighlight: !!options.disableCodeHighlight,
@@ -435,9 +473,28 @@ function markdownOptionsVariantKey(options: RenderMarkdownOptions = {}) {
     codeBlockCopyLabel: options.codeBlockCopyLabel || '',
     enableLinkCopy: !!options.enableLinkCopy,
     linkCopyLabel: options.linkCopyLabel || '',
-    textHighlightQuery: options.textHighlightQuery || '',
     repairMalformedOuterFence: !!options.repairMalformedOuterFence,
   });
+}
+
+function markdownOptionsVariantKey(options: RenderMarkdownOptions = {}) {
+  const baseKey = markdownBaseOptionsVariantKey(options);
+  const normalizedQuery = (options.textHighlightQuery ?? '').trim();
+  return normalizedQuery ? `${baseKey}\0${normalizedQuery}` : baseKey;
+}
+
+function parseBaseMarkdownHtml(value: string, options: RenderMarkdownOptions) {
+  // Magic Context markers only ever addressed the model; strip them before the
+  // text reaches the reader.
+  const rawSource = stripMagicContextTags(value);
+  const source = options.repairMalformedOuterFence
+    ? repairMalformedOuterFence(rawSource)
+    : rawSource;
+  try {
+    return getMarkdownRenderer(options).parse(source) as string;
+  } catch {
+    return escapeHtml(source).replace(/\n/g, '<br>');
+  }
 }
 
 export function renderMarkdown(value: string, options: RenderMarkdownOptions = {}) {
@@ -445,27 +502,34 @@ export function renderMarkdown(value: string, options: RenderMarkdownOptions = {
     return '';
   }
 
-  const variant = markdownOptionsVariantKey(options);
-  const cached = markdownHtmlCache.read(variant, value);
-  if (cached !== undefined) {
-    return cached;
+  const normalizedQuery = (options.textHighlightQuery ?? '').trim();
+  const baseVariant = markdownBaseOptionsVariantKey(options);
+  if (!normalizedQuery) {
+    const cachedBase = markdownHtmlCache.read(baseVariant, value);
+    if (cachedBase !== undefined) {
+      return cachedBase;
+    }
+    return markdownHtmlCache.write(baseVariant, value, parseBaseMarkdownHtml(value, options));
   }
 
-  // Magic Context markers only ever addressed the model; strip them before the
-  // text reaches the reader.
-  const rawSource = stripMagicContextTags(value);
-  const source = options.repairMalformedOuterFence
-    ? repairMalformedOuterFence(rawSource)
-    : rawSource;
-  let html: string;
-  try {
-    const rendered = getMarkdownRenderer(options).parse(source) as string;
-    html = highlightRenderedText(rendered, options.textHighlightQuery ?? '');
-  } catch {
-    const rendered = escapeHtml(source).replace(/\n/g, '<br>');
-    html = highlightRenderedText(rendered, options.textHighlightQuery ?? '');
+  const fullVariant = `${baseVariant}\0${normalizedQuery}`;
+  const cachedHighlighted = markdownHtmlCache.read(fullVariant, value);
+  if (cachedHighlighted !== undefined) {
+    return cachedHighlighted;
   }
-  return markdownHtmlCache.write(variant, value, html);
+
+  let rendered = markdownHtmlCache.read(baseVariant, value);
+  if (rendered === undefined) {
+    rendered = markdownHtmlCache.write(baseVariant, value, parseBaseMarkdownHtml(value, options));
+  }
+  if (!renderedHtmlMightContainQuery(rendered, normalizedQuery)) {
+    return rendered;
+  }
+  return markdownHtmlCache.write(
+    fullVariant,
+    value,
+    highlightRenderedText(rendered, normalizedQuery)
+  );
 }
 
 export interface StreamingMarkdownBlock {

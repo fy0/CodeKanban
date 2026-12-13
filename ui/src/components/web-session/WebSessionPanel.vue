@@ -3731,7 +3731,6 @@ import {
   type WebSessionCommandExecutionGroupDetail,
   type WebSessionCommandExecutionGroupItem,
   type SessionPageResult,
-  type SessionSearchChunkResult,
   type WebSessionPiTreeMutationResult,
 } from '@/api/webSession';
 import { createLongPressTracker } from '@/utils/longPress';
@@ -3762,6 +3761,7 @@ import {
 } from '@/components/web-session/webSessionInteractionTimeline';
 import WebSessionStreamingMarkdown from '@/components/web-session/WebSessionStreamingMarkdown.vue';
 import WebSessionSidebar from '@/components/web-session/WebSessionSidebar.vue';
+import { useWebSessionSidebarSearch } from './useWebSessionSidebarSearch';
 import { useWebSessionSidebarResize } from '@/components/web-session/useWebSessionSidebarResize';
 import WebSessionSkillCatalogPanel from '@/components/web-session/WebSessionSkillCatalogPanel.vue';
 import WebSessionTreeDrawer from '@/components/web-session/WebSessionTreeDrawer.vue';
@@ -3876,6 +3876,7 @@ import { useWebSessionConversationSearch } from '@/components/web-session/useWeb
 import {
   countWebSessionConversationSearchHighlights,
   countWebSessionConversationSearchOccurrences,
+  textMightContainConversationSearchQuery,
 } from '@/components/web-session/webSessionConversationSearch';
 import { useWebSessionLocalFileNavigation } from '@/components/web-session/useWebSessionLocalFileNavigation';
 import { createWebSessionToolPresentation } from '@/components/web-session/webSessionToolPresentation';
@@ -4008,8 +4009,6 @@ import {
 } from '@/components/web-session/webSessionProjectScope';
 import {
   normalizeWebSessionSidebarScope,
-  resolveWebSessionSidebarProjectIds,
-  resolveWebSessionSidebarProjectIdsKey,
   resolveWebSessionSidebarToggleScope,
   type WebSessionSidebarScope,
 } from '@/components/web-session/webSessionSidebarScope';
@@ -4024,8 +4023,6 @@ import {
 } from '@/components/web-session/webSessionSidebarVirtualList';
 import {
   mergeWebSessionSearchMatchSources,
-  mergeWebSessionSidebarSearchPage,
-  normalizeWebSessionSidebarSearchQuery,
   resolveWebSessionSidebarSearchMatchSources,
 } from '@/components/web-session/webSessionSidebarSearch';
 import {
@@ -4081,7 +4078,6 @@ const SIDEBAR_SEARCH_BODY_STORAGE_KEY = 'workspace-web-session-sidebar-search-bo
 const SIDEBAR_SEARCH_MESSAGES_ONLY_STORAGE_KEY =
   'workspace-web-session-sidebar-search-messages-only';
 const CYBER_POLICY_DISMISSALS_STORAGE_KEY = 'workspace-web-session-cyber-policy-dismissals';
-const SIDEBAR_SEARCH_SCAN_LIMIT = 50;
 const MOBILE_COMPOSER_COLLAPSED_STORAGE_KEY = 'workspace-web-session-mobile-composer-collapsed';
 const LIVE_TIME_TICK_MS = 1000;
 const DEFAULT_ACTIVE_CALL_TIMEOUT_SECONDS = 120;
@@ -4116,26 +4112,6 @@ const sidebarCalendarDayStartMs = computed(() => {
   date.setHours(0, 0, 0, 0);
   return date.getTime();
 });
-
-type SidebarSearchState = {
-  items: WebSessionSummary[];
-  scanned: number;
-  total: number;
-  loading: boolean;
-  done: boolean;
-  error: boolean;
-};
-
-function createSidebarSearchState(): SidebarSearchState {
-  return {
-    items: [],
-    scanned: 0,
-    total: 0,
-    loading: false,
-    done: false,
-    error: false,
-  };
-}
 
 type MobileTabSelectorSource = 'header' | 'bottom-nav';
 
@@ -4544,15 +4520,12 @@ const sidebarSearchMessagesOnly = useStorage<boolean>(
   SIDEBAR_SEARCH_MESSAGES_ONLY_STORAGE_KEY,
   true
 );
-const sidebarSearchState = ref<SidebarSearchState>(createSidebarSearchState());
 const activeSidebarTotal = ref(0);
 const activeSidebarKnownCount = ref(0);
 const activeSidebarOffset = ref(0);
 const activeSidebarHasMore = ref(false);
 const activeSidebarLoading = ref(false);
 let activeSidebarRequestVersion = 0;
-let sidebarSearchRequestVersion = 0;
-let sidebarSearchAbortController: AbortController | null = null;
 const composerTransferErrorMessage = ref('');
 const composerTransferErrorDetail = ref('');
 let composerTransferErrorTimer: number | null = null;
@@ -6286,22 +6259,31 @@ const {
 function countTimelineSearchOccurrences(block: WebSessionBlock, query: string) {
   let html: string;
   if (block.kind === 'user' || block.kind === 'assistant') {
-    html =
-      shouldShowMessageRawToggle(block) && isBlockRawMode(block, 'message')
-        ? renderHighlightedPlainText(block.text, query)
-        : isStreamingMessageMarkdownBlock(block)
-          ? getMessageStreamingBlocks(block)
-              .map(part => part.html)
-              .join('')
-          : renderMarkdown(getMessageMarkdownText(block), getMessageMarkdownRenderOptions(block));
+    const isRaw = shouldShowMessageRawToggle(block) && isBlockRawMode(block, 'message');
+    const sourceText = isRaw ? block.text : getMessageMarkdownText(block);
+    if (!textMightContainConversationSearchQuery(sourceText, query)) {
+      return 0;
+    }
+    html = isRaw
+      ? renderHighlightedPlainText(block.text, query)
+      : isStreamingMessageMarkdownBlock(block)
+        ? getMessageStreamingBlocks(block)
+            .map(part => part.html)
+            .join('')
+        : renderMarkdown(sourceText, getMessageMarkdownRenderOptions(block));
   } else if (block.tool && isPlanTool(block.tool)) {
-    html = isBlockRawMode(block, 'plan')
+    const isRaw = isBlockRawMode(block, 'plan');
+    const sourceText = isRaw ? (block.tool.output ?? '') : getPlanToolMarkdownText(block);
+    if (!textMightContainConversationSearchQuery(sourceText, query)) {
+      return 0;
+    }
+    html = isRaw
       ? renderHighlightedPlainText(block.tool.output ?? '', query)
       : isStreamingPlanMarkdownBlock(block)
         ? getPlanStreamingBlocks(block)
             .map(part => part.html)
             .join('')
-        : renderMarkdown(getPlanToolMarkdownText(block), getPlanToolMarkdownRenderOptions(block));
+        : renderMarkdown(sourceText, getPlanToolMarkdownRenderOptions(block));
   } else {
     return countWebSessionConversationSearchOccurrences(block, query);
   }
@@ -9038,9 +9020,22 @@ const {
   visible: showCrossProjectSidebar,
   getRootElement: () => sidebarRootRef.value?.rootElement ?? null,
 });
-const normalizedSidebarSearchQuery = computed(() =>
-  normalizeWebSessionSidebarSearchQuery(sidebarSearchQuery.value)
-);
+const {
+  sidebarProjectIdsToLoad,
+  sidebarVisibleProjectIds,
+  normalizedSidebarSearchQuery,
+  sidebarSearchState,
+  loadSidebarSearch,
+} = useWebSessionSidebarSearch({
+  currentProjectId: () => props.projectId,
+  projectIds: () => [...projectStore.recentProjects, ...projectStore.projects].map(project => project.id),
+  scope: sidebarScope,
+  query: sidebarSearchQuery,
+  includeArchived: sidebarSearchArchived,
+  includeBody: sidebarSearchBody,
+  messagesOnly: sidebarSearchMessagesOnly,
+  search: webSessionApi.search,
+});
 const archivedSidebarSearchActive = computed(
   () => sidebarSearchArchived.value && normalizedSidebarSearchQuery.value.length > 0
 );
@@ -9819,23 +9814,6 @@ const timelineContentVersion = computed(() =>
     })
     .join('|')
 );
-const sidebarProjectIdsToLoad = computed(() => {
-  const ids = new Set<string>();
-  if (props.projectId) {
-    ids.add(props.projectId);
-  }
-  projectStore.recentProjects.forEach(project => {
-    if (project.id) {
-      ids.add(project.id);
-    }
-  });
-  projectStore.projects.forEach(project => {
-    if (project.id) {
-      ids.add(project.id);
-    }
-  });
-  return Array.from(ids);
-});
 const piTrustProjectPath = computed(() => {
   if (piTrustServerProjectPath.value) {
     return piTrustServerProjectPath.value;
@@ -9845,20 +9823,6 @@ const piTrustProjectPath = computed(() => {
   }
   return projectStore.projects.find(project => project.id === props.projectId)?.path || '';
 });
-const sidebarVisibleProjectIds = computed(() =>
-  resolveWebSessionSidebarProjectIds({
-    scope: sidebarScope.value,
-    currentProjectId: props.projectId,
-    allProjectIds: sidebarProjectIdsToLoad.value,
-  })
-);
-const sidebarSearchScopeKey = computed(() =>
-  resolveWebSessionSidebarProjectIdsKey({
-    scope: sidebarScope.value,
-    projectIds: sidebarVisibleProjectIds.value,
-  })
-);
-
 function parseTimestamp(value?: string | null) {
   if (!value) {
     return 0;
@@ -11267,103 +11231,6 @@ const archivedSidebarMeta = computed(() => {
     loading: state.loading,
   };
 });
-
-function cancelSidebarSearchRequest() {
-  sidebarSearchRequestVersion += 1;
-  sidebarSearchAbortController?.abort();
-  sidebarSearchAbortController = null;
-}
-
-function clearSidebarSearchState(loading = false) {
-  cancelSidebarSearchRequest();
-  sidebarSearchState.value = {
-    ...createSidebarSearchState(),
-    loading,
-  };
-}
-
-async function loadSidebarSearch() {
-  const query = normalizedSidebarSearchQuery.value;
-  const projectIds = [...sidebarVisibleProjectIds.value];
-  if (!query || projectIds.length === 0) {
-    clearSidebarSearchState();
-    return;
-  }
-
-  cancelSidebarSearchRequest();
-  const scopeKey = sidebarSearchScopeKey.value;
-  const includeArchived = sidebarSearchArchived.value;
-  const includeBody = sidebarSearchBody.value;
-  const messagesOnly = sidebarSearchMessagesOnly.value;
-  const requestVersion = ++sidebarSearchRequestVersion;
-  const abortController = new AbortController();
-  sidebarSearchAbortController = abortController;
-  sidebarSearchState.value = {
-    ...createSidebarSearchState(),
-    loading: true,
-  };
-
-  try {
-    let cursor = '';
-    while (true) {
-      const result: SessionSearchChunkResult = await webSessionApi.search(
-        {
-          projectIds,
-          query,
-          includeArchived,
-          includeBody,
-          messagesOnly,
-          cursor,
-          scanLimit: SIDEBAR_SEARCH_SCAN_LIMIT,
-        },
-        { signal: abortController.signal }
-      );
-      if (
-        requestVersion !== sidebarSearchRequestVersion ||
-        query !== normalizedSidebarSearchQuery.value ||
-        scopeKey !== sidebarSearchScopeKey.value ||
-        includeArchived !== sidebarSearchArchived.value ||
-        includeBody !== sidebarSearchBody.value ||
-        messagesOnly !== sidebarSearchMessagesOnly.value
-      ) {
-        return;
-      }
-
-      const done = result.done || !result.nextCursor;
-      sidebarSearchState.value = {
-        items: mergeWebSessionSidebarSearchPage(sidebarSearchState.value.items, result.items),
-        scanned: sidebarSearchState.value.scanned + result.scanned,
-        total: result.total,
-        loading: !done,
-        done,
-        error: false,
-      };
-      if (done) {
-        return;
-      }
-      cursor = result.nextCursor ?? '';
-    }
-  } catch (error) {
-    if (requestVersion !== sidebarSearchRequestVersion || isAbortLikeError(error)) {
-      return;
-    }
-    sidebarSearchState.value = {
-      ...sidebarSearchState.value,
-      loading: false,
-      done: true,
-      error: true,
-    };
-    console.error('[Web Session] Failed to search sidebar sessions', error);
-  } finally {
-    if (sidebarSearchAbortController === abortController) {
-      sidebarSearchAbortController = null;
-    }
-  }
-}
-
-const scheduleSidebarSearch = useDebounceFn(() => {
-  void loadSidebarSearch();
-}, 300);
 
 async function ensureArchivedScopeLoaded(projectIds: string[], limit = 100) {
   if (!projectIds.length || webSessionStore.hasArchivedScope(projectIds)) {
@@ -18302,23 +18169,6 @@ watch(
 );
 
 watch(
-  [
-    normalizedSidebarSearchQuery,
-    sidebarSearchArchived,
-    sidebarSearchBody,
-    sidebarSearchMessagesOnly,
-    sidebarSearchScopeKey,
-  ],
-  () => {
-    const searchActive = normalizedSidebarSearchQuery.value.length > 0;
-    clearSidebarSearchState(searchActive);
-    if (searchActive) {
-      scheduleSidebarSearch();
-    }
-  }
-);
-
-watch(
   sidebarVisibleProjectIds,
   projectIds => {
     void ensureArchivedScopeLoaded(projectIds, 100).catch(error => {
@@ -18791,7 +18641,6 @@ onBeforeUnmount(() => {
   }
   persistTimelinePositionStateNow();
   cancelTimelinePositionRestore();
-  cancelSidebarSearchRequest();
   hideTimelineNavigationControls();
   persistPendingEditDraft();
   persistActiveUserInputDraft();

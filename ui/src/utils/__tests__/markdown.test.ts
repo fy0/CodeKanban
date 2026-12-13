@@ -287,6 +287,29 @@ describe('renderMarkdown rendering cache', () => {
     expect(renderMarkdown(body)).toBe(plain);
   });
 
+  it('reuses base rendered html directly when highlight query does not match', () => {
+    const body = '```go\nfmt.Println("hello")\n```';
+    const plain = renderMarkdown(body);
+    const unmatched = renderMarkdown(body, { textHighlightQuery: 'nonexistent-needle' });
+
+    expect(unmatched).toBe(plain);
+    expect(renderHighlightedPlainText('plain value', 'missing')).toBe(
+      renderHighlightedPlainText('plain value')
+    );
+  });
+
+  it('bounds highlight query cache buckets while keeping rendering consistent', () => {
+    const body = 'alpha beta gamma delta epsilon';
+    const base = renderMarkdown(body);
+    for (let index = 0; index < 24; index += 1) {
+      const html = renderMarkdown(`${body} token-${index}`, {
+        textHighlightQuery: `token-${index}`,
+      });
+      expect(html).toContain(`<mark class="markdown-search-highlight">token-${index}</mark>`);
+    }
+    expect(renderMarkdown(body)).toBe(base);
+  });
+
   it('keeps relative image previews apart per session directory', () => {
     const body = '![preview](output/preview.png)';
     const firstOptions = { imageWorkingDirectory: 'D:/project-one' };

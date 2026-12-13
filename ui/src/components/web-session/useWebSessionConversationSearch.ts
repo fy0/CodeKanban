@@ -25,7 +25,7 @@ import {
   type WebSessionConversationSearchMatch,
 } from '@/components/web-session/webSessionConversationSearch';
 
-const REMOTE_SEARCH_DELAY_MS = 3000;
+const REMOTE_SEARCH_DELAY_MS = 400;
 
 type Translate = (key: string) => string;
 type SearchSession = {
@@ -37,6 +37,7 @@ export type WebSessionConversationSearchOptions = {
   currentSession: Readonly<Ref<SearchSession | null>>;
   visibleBlocks: Readonly<Ref<WebSessionBlock[]>>;
   allBlocks: Readonly<Ref<WebSessionBlock[]>>;
+  includeRemoteMatch?: (match: SessionConversationSearchMatch) => boolean;
   isActive: MaybeRefOrGetter<boolean>;
   translate: Translate;
   onOpen: () => void;
@@ -50,6 +51,7 @@ export function useWebSessionConversationSearch({
   currentSession,
   visibleBlocks,
   allBlocks,
+  includeRemoteMatch,
   isActive,
   translate,
   onOpen,
@@ -77,13 +79,121 @@ export function useWebSessionConversationSearch({
   let locateVersion = 0;
   let activeHighlight: HTMLElement | null = null;
 
+  type IndexedVisibleBlock = {
+    block: WebSessionBlock;
+    index: number;
+  };
+
+  function appendIndexedBlock(
+    map: Map<string, IndexedVisibleBlock[]>,
+    key: string | undefined,
+    entry: IndexedVisibleBlock
+  ) {
+    if (!key) {
+      return;
+    }
+    let list = map.get(key);
+    if (!list) {
+      list = [];
+      map.set(key, list);
+    }
+    list.push(entry);
+  }
+
+  const visibleBlockIndex = computed(() => {
+    const byId = new Map<string, IndexedVisibleBlock[]>();
+    const byToolId = new Map<string, IndexedVisibleBlock[]>();
+    const byCommandGroupId = new Map<string, IndexedVisibleBlock[]>();
+    const byOrderKind = new Map<string, IndexedVisibleBlock[]>();
+    const list = visibleBlocks.value;
+    for (let index = 0; index < list.length; index += 1) {
+      const block = list[index]!;
+      const entry: IndexedVisibleBlock = { block, index };
+      appendIndexedBlock(byId, block.id, entry);
+      appendIndexedBlock(byId, block.interactionResponse?.id, entry);
+      appendIndexedBlock(byToolId, block.tool?.id, entry);
+      appendIndexedBlock(byCommandGroupId, block.tool?.commandGroup?.id, entry);
+      const groupItems = block.payload?.groupItems;
+      if (Array.isArray(groupItems)) {
+        for (const item of groupItems) {
+          if (!item || typeof item !== 'object') {
+            continue;
+          }
+          const groupedToolId = String((item as { toolId?: unknown }).toolId ?? '').trim();
+          appendIndexedBlock(byToolId, groupedToolId, entry);
+        }
+      }
+      appendIndexedBlock(byOrderKind, `${block.orderIndex}\0${block.kind}`, entry);
+    }
+    return { byId, byToolId, byCommandGroupId, byOrderKind };
+  });
+
+  function isThreadCompatible(block: WebSessionBlock, match: WebSessionConversationSearchMatch) {
+    return !(
+      block.sourceThreadId &&
+      match.sourceThreadId &&
+      block.sourceThreadId !== match.sourceThreadId
+    );
+  }
+
+  function getMatchingVisibleBlockBuckets(match: WebSessionConversationSearchMatch) {
+    const idx = visibleBlockIndex.value;
+    const buckets: Array<IndexedVisibleBlock[] | undefined> = [];
+    if (match.id) {
+      buckets.push(idx.byId.get(match.id));
+    }
+    if (match.toolId) {
+      buckets.push(idx.byToolId.get(match.toolId));
+    }
+    if (match.commandGroupId) {
+      buckets.push(idx.byCommandGroupId.get(match.commandGroupId));
+    }
+    buckets.push(idx.byOrderKind.get(`${match.orderIndex}\0${match.kind}`));
+    return buckets;
+  }
+
+  function findFirstMatchingVisibleBlock(match: WebSessionConversationSearchMatch) {
+    let best: IndexedVisibleBlock | null = null;
+    for (const bucket of getMatchingVisibleBlockBuckets(match)) {
+      if (!bucket) {
+        continue;
+      }
+      for (const entry of bucket) {
+        if (best && entry.index >= best.index) {
+          break;
+        }
+        if (isThreadCompatible(entry.block, match)) {
+          best = entry;
+          break;
+        }
+      }
+    }
+    return best?.block ?? null;
+  }
+
+  function collectMatchingVisibleBlocks(match: WebSessionConversationSearchMatch) {
+    const found: WebSessionBlock[] = [];
+    for (const bucket of getMatchingVisibleBlockBuckets(match)) {
+      if (!bucket) {
+        continue;
+      }
+      for (const entry of bucket) {
+        if (isThreadCompatible(entry.block, match)) {
+          found.push(entry.block);
+        }
+      }
+    }
+    return found;
+  }
+
+  const loadedBlockIds = computed(() => new Set(allBlocks.value.map(block => block.id)));
   const visibleRemoteMatches = computed(() =>
     remoteMatches.value
       .map(match => {
-        const visibleBlock = visibleBlocks.value.find(block =>
-          matchesWebSessionConversationSearchTarget(block, match)
-        );
-        if (!visibleBlock) return match;
+        if (includeRemoteMatch && !includeRemoteMatch(match)) return null;
+        const visibleBlock = findFirstMatchingVisibleBlock(match);
+        // Keep unloaded history navigable, but never jump to a different row for a hidden hit.
+        if (!visibleBlock) return loadedBlockIds.value.has(match.id) ? null : match;
         // Loaded dialogue is authoritative, including source-only Markdown hits.
         if (visibleBlock.kind === 'user' || visibleBlock.kind === 'assistant') return null;
         // Compacted tools can omit the historical metadata that matched remotely.
@@ -146,19 +256,20 @@ export function useWebSessionConversationSearch({
   const visibleState = computed(() => {
     const activeMatch = currentMatch.value;
     const state = new Map<string, { match: boolean; active: boolean }>();
-    for (const block of visibleBlocks.value) {
-      const matching = matches.value.some(match =>
-        matchesWebSessionConversationSearchTarget(block, match)
-      );
-      if (!matching) {
+    for (const match of matches.value) {
+      if ((match.occurrenceIndex ?? 0) > 0) {
         continue;
       }
-      state.set(block.key, {
-        match: true,
-        active: Boolean(
-          activeMatch && matchesWebSessionConversationSearchTarget(block, activeMatch)
-        ),
-      });
+      for (const block of collectMatchingVisibleBlocks(match)) {
+        if (!state.has(block.key)) {
+          state.set(block.key, { match: true, active: false });
+        }
+      }
+    }
+    if (activeMatch) {
+      for (const block of collectMatchingVisibleBlocks(activeMatch)) {
+        state.set(block.key, { match: true, active: true });
+      }
     }
     return state;
   });
@@ -225,31 +336,13 @@ export function useWebSessionConversationSearch({
     open();
   }
 
-  function filtersEqual(
-    left: WebSessionConversationSearchFilters,
-    right: WebSessionConversationSearchFilters
-  ) {
-    return (
-      left.user === right.user &&
-      left.assistant === right.assistant &&
-      left.tools === right.tools &&
-      left.system === right.system
-    );
-  }
+  const requestStateKey = computed(
+    () =>
+      `${Number(openState.value)}\0${currentSession.value?.id ?? ''}\0${normalizedQuery.value}\0${Number(filters.value.user)}${Number(filters.value.assistant)}${Number(filters.value.tools)}${Number(filters.value.system)}`
+  );
 
-  function requestIsCurrent(
-    version: number,
-    sessionId: string,
-    requestedQuery: string,
-    requestedFilters: WebSessionConversationSearchFilters
-  ) {
-    return (
-      version === requestVersion &&
-      openState.value &&
-      currentSession.value?.id === sessionId &&
-      normalizedQuery.value === requestedQuery &&
-      filtersEqual(filters.value, requestedFilters)
-    );
+  function requestIsCurrent(version: number, stateKey: string) {
+    return version === requestVersion && stateKey === requestStateKey.value;
   }
 
   function isAbortLikeError(error: unknown) {
@@ -259,27 +352,6 @@ export function useWebSessionConversationSearch({
         'name' in error &&
         String((error as { name?: unknown }).name || '') === 'AbortError'
     );
-  }
-
-  function findBlock(match: WebSessionConversationSearchMatch) {
-    const exact = visibleBlocks.value.find(block =>
-      matchesWebSessionConversationSearchTarget(block, match)
-    );
-    if (exact) {
-      return exact;
-    }
-    if (!allBlocks.value.some(block => matchesWebSessionConversationSearchTarget(block, match))) {
-      return null;
-    }
-    return visibleBlocks.value.reduce<WebSessionBlock | null>((closest, block) => {
-      if (!closest) {
-        return block;
-      }
-      return Math.abs(block.orderIndex - match.orderIndex) <
-        Math.abs(closest.orderIndex - match.orderIndex)
-        ? block
-        : closest;
-    }, null);
   }
 
   async function ensureMatchLoaded(match: WebSessionConversationSearchMatch, version: number) {
@@ -303,7 +375,7 @@ export function useWebSessionConversationSearch({
     await ensureMatchLoaded(match, version);
     await nextTick();
     if (version !== locateVersion || !openState.value) return;
-    const block = findBlock(match);
+    const block = findFirstMatchingVisibleBlock(match);
     if (block) {
       scrollToBlock(block.key, refreshActiveHighlight() ?? undefined);
     }
@@ -317,7 +389,7 @@ export function useWebSessionConversationSearch({
 
   function refreshActiveHighlight() {
     const match = openState.value ? currentMatch.value : null;
-    const block = match ? findBlock(match) : null;
+    const block = match ? findFirstMatchingVisibleBlock(match) : null;
     const highlight =
       block && match
         ? (getBlockElement?.(block.key)?.querySelectorAll<HTMLElement>(
@@ -364,6 +436,7 @@ export function useWebSessionConversationSearch({
 
     invalidateRequest();
     const version = requestVersion;
+    const stateKey = requestStateKey.value;
     const controller = new AbortController();
     abortController = controller;
     remoteMatches.value = [];
@@ -388,7 +461,7 @@ export function useWebSessionConversationSearch({
           },
           { signal: controller.signal }
         );
-        if (!requestIsCurrent(version, session.id, requestedQuery, requestedFilters)) {
+        if (!requestIsCurrent(version, stateKey)) {
           return;
         }
 
@@ -409,10 +482,7 @@ export function useWebSessionConversationSearch({
         cursor = result.nextCursor;
       }
     } catch (error) {
-      if (
-        !requestIsCurrent(version, session.id, requestedQuery, requestedFilters) ||
-        isAbortLikeError(error)
-      ) {
+      if (!requestIsCurrent(version, stateKey) || isAbortLikeError(error)) {
         return;
       }
       remoteError.value = true;
