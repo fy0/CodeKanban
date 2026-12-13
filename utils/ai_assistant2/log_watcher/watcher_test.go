@@ -503,20 +503,20 @@ func TestEncodePathForClaude(t *testing.T) {
 			expected: "D--codes-2025-aicode-kanban",
 		},
 		{
-			input:    "C:\\Users\\test\\projects\\my-app",
-			expected: "C--Users-test-projects-my-app",
+			input:    "C:\\Users\\demo\\projects\\my-app",
+			expected: "C--Users-demo-projects-my-app",
 		},
 		{
 			input:    "/home/user/projects/my-app",
 			expected: "-home-user-projects-my-app",
 		},
 		{
-			input:    "D:\\codes\\2025\\game_system2\\next",
-			expected: "D--codes-2025-game-system2-next",
+			input:    "D:\\workspace\\demo_app2\\next",
+			expected: "D--workspace-demo-app2-next",
 		},
 		{
-			input:    "/home/user/game_system2/next",
-			expected: "-home-user-game-system2-next",
+			input:    "/home/user/demo_app2/next",
+			expected: "-home-user-demo-app2-next",
 		},
 	}
 

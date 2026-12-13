@@ -136,7 +136,7 @@ describe('renderMarkdown', () => {
     ['output/圆角%20截图%231.png', 'output/圆角 截图#1.png'],
   ])('resolves a relative chat image against the session directory: %s', (source, path) => {
     const markdown = `停止按钮保留**橙色**。\n![圆角统一后的移动端聊天框](${source})`;
-    for (const cwd of ['D:/codes/2025/codekanban', '/workspace/codekanban']) {
+    for (const cwd of ['D:/workspace/codekanban', '/workspace/codekanban']) {
       const options = { imageWorkingDirectory: cwd };
       const html = renderMarkdown(markdown, options);
       const src = /<img src="([^"]+)"/.exec(html)?.[1];
@@ -189,7 +189,7 @@ describe('renderMarkdown', () => {
   it('adds a copy button only for absolute http and https links when enabled', () => {
     const html = renderMarkdown(
       [
-        '[http](http://10.128.128.111:6032/)',
+        '[http](http://192.0.2.10:6032/)',
         '[https](https://example.com/docs)',
         '[relative](/docs/getting-started)',
       ].join('\n\n'),
@@ -200,13 +200,13 @@ describe('renderMarkdown', () => {
     );
 
     expect(html).toContain('data-message-link-copy="true"');
-    expect(html).toContain('data-message-link-copy-href="http://10.128.128.111:6032/"');
+    expect(html).toContain('data-message-link-copy-href="http://192.0.2.10:6032/"');
     expect(html).toContain('data-message-link-copy-href="https://example.com/docs"');
     expect(html).not.toContain('data-message-link-copy-href="/docs/getting-started"');
   });
 
   it('does not add copy buttons when link copy is disabled', () => {
-    const html = renderMarkdown('[http](http://10.128.128.111:6032/)');
+    const html = renderMarkdown('[http](http://192.0.2.10:6032/)');
 
     expect(html).not.toContain('data-message-link-copy="true"');
   });

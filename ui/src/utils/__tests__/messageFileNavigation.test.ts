@@ -14,14 +14,14 @@ const windowsScopes: FileManagerScope[] = [
   {
     id: 'project:project-1',
     kind: 'project',
-    label: 'vfbox',
-    rootPath: 'D:\\codes\\2026\\vfbox',
+    label: 'demo-app',
+    rootPath: 'D:\\workspace\\demo-app',
   },
   {
     id: 'worktree:feature',
     kind: 'worktree',
     label: 'feature',
-    rootPath: 'D:\\codes\\2026\\vfbox\\.worktrees\\feature',
+    rootPath: 'D:\\workspace\\demo-app\\.worktrees\\feature',
     worktreeId: 'feature',
   },
 ];
@@ -30,33 +30,33 @@ describe('messageFileNavigation', () => {
   it('resolves Windows file URLs and relative files for local-file actions', () => {
     expect(
       resolveMessageLocalFilePath(
-        'file:///C:/Users/test/AppData/Local/Temp/report%20results.csv',
+        'file:///C:/Users/demo/AppData/Local/Temp/report%20results.csv',
         BASE_URL,
-        { workingDirectory: 'D:\\codes\\2026\\vfbox' }
+        { workingDirectory: 'D:\\workspace\\demo-app' }
       )
-    ).toBe('C:/Users/test/AppData/Local/Temp/report results.csv');
+    ).toBe('C:/Users/demo/AppData/Local/Temp/report results.csv');
 
     expect(
       resolveMessageLocalFilePath('reports/result.csv#latest', BASE_URL, {
-        workingDirectory: 'D:\\codes\\2026\\vfbox',
+        workingDirectory: 'D:\\workspace\\demo-app',
       })
-    ).toBe('D:/codes/2026/vfbox/reports/result.csv');
+    ).toBe('D:/workspace/demo-app/reports/result.csv');
   });
 
   it('normalizes line suffixes and derives local-file display names', () => {
     const path = resolveMessageLocalFilePath(
-      'file:///D:/codes/2026/vfbox/src/main.ts:42:7#L42',
+      'file:///D:/workspace/demo-app/src/main.ts:42:7#L42',
       BASE_URL
     );
 
-    expect(path).toBe('D:/codes/2026/vfbox/src/main.ts');
+    expect(path).toBe('D:/workspace/demo-app/src/main.ts');
     expect(resolveMessageLocalFileName(path ?? '')).toBe('main.ts');
   });
 
   it('does not classify external or unsafe protocols as local-file paths', () => {
     expect(
       resolveMessageLocalFilePath('https://example.com/report.csv', BASE_URL, {
-        workingDirectory: 'D:\\codes\\2026\\vfbox',
+        workingDirectory: 'D:\\workspace\\demo-app',
       })
     ).toBeNull();
     expect(resolveMessageLocalFilePath('javascript:alert(1)', BASE_URL)).toBeNull();
@@ -66,7 +66,7 @@ describe('messageFileNavigation', () => {
   it('resolves the same-origin Windows file URL produced by markdown links', () => {
     expect(
       resolveMessageFileTarget(
-        'http://localhost:3007/D:/codes/2026/vfbox/docs/README.md',
+        'http://localhost:3007/D:/workspace/demo-app/docs/README.md',
         BASE_URL,
         windowsScopes
       )
@@ -76,7 +76,7 @@ describe('messageFileNavigation', () => {
     });
 
     expect(
-      resolveMessageFileTarget('/D:/codes/2026/vfbox/docs/README.md', BASE_URL, windowsScopes)
+      resolveMessageFileTarget('/D:/workspace/demo-app/docs/README.md', BASE_URL, windowsScopes)
     ).toEqual({
       scopeId: 'project:project-1',
       path: 'docs/README.md',
@@ -86,7 +86,7 @@ describe('messageFileNavigation', () => {
   it('decodes file paths, compares Windows roots case-insensitively, and strips line suffixes', () => {
     expect(
       resolveMessageFileTarget(
-        '/d:/CODES/2026/VFBOX/docs/My%20File.ts:42:7#L42',
+        '/d:/WORKSPACE/DEMO-APP/docs/My%20File.ts:42:7#L42',
         BASE_URL,
         windowsScopes
       )
@@ -99,7 +99,7 @@ describe('messageFileNavigation', () => {
   it('prefers the most specific matching worktree scope', () => {
     expect(
       resolveMessageFileTarget(
-        '/D:/codes/2026/vfbox/.worktrees/feature/src/main.ts',
+        '/D:/workspace/demo-app/.worktrees/feature/src/main.ts',
         BASE_URL,
         windowsScopes
       )
@@ -112,7 +112,7 @@ describe('messageFileNavigation', () => {
   it('resolves relative links from the current session working directory', () => {
     expect(
       resolveMessageFileTarget('README.md', BASE_URL, windowsScopes, {
-        workingDirectory: 'D:\\codes\\2026\\vfbox\\docs',
+        workingDirectory: 'D:\\workspace\\demo-app\\docs',
       })
     ).toEqual({
       scopeId: 'project:project-1',
@@ -153,17 +153,17 @@ describe('messageFileNavigation', () => {
       resolveMessageFileTarget('https://example.com/docs/README.md', BASE_URL, windowsScopes)
     ).toBeNull();
     expect(
-      resolveMessageFileTarget('/D:/codes/2026/vfbox-copy/docs/README.md', BASE_URL, windowsScopes)
+      resolveMessageFileTarget('/D:/workspace/demo-app-copy/docs/README.md', BASE_URL, windowsScopes)
     ).toBeNull();
     expect(
       resolveMessageFileTarget('../../secrets.txt', BASE_URL, windowsScopes, {
-        workingDirectory: 'D:\\codes\\2026\\vfbox',
+        workingDirectory: 'D:\\workspace\\demo-app',
       })
     ).toBeNull();
   });
 
   it('only marks local-looking links as potential file links', () => {
-    expect(isPotentialMessageFileHref('/D:/codes/2026/vfbox/docs/README.md', BASE_URL)).toBe(true);
+    expect(isPotentialMessageFileHref('/D:/workspace/demo-app/docs/README.md', BASE_URL)).toBe(true);
     expect(isPotentialMessageFileHref('docs/README.md', BASE_URL)).toBe(true);
     expect(isPotentialMessageFileHref('https://example.com/docs', BASE_URL)).toBe(false);
     expect(isPotentialMessageFileHref('mailto:test@example.com', BASE_URL)).toBe(false);

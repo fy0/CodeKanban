@@ -30,8 +30,8 @@ describe('messageLinkNavigation', () => {
   });
 
   it('only allows absolute http and https links for copy buttons', () => {
-    expect(resolveCopyableAbsoluteHref('http://10.128.128.111:6032/')).toBe(
-      'http://10.128.128.111:6032/'
+    expect(resolveCopyableAbsoluteHref('http://192.0.2.10:6032/')).toBe(
+      'http://192.0.2.10:6032/'
     );
     expect(resolveCopyableAbsoluteHref('https://example.com/docs')).toBe(
       'https://example.com/docs'
