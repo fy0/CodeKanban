@@ -92,6 +92,31 @@
           </n-tooltip>
         </div>
 
+        <!-- Unified / Split toggle in Diff mode (desktop only) -->
+        <div
+          v-if="previewMode === 'diff' && canShowStructuredDiff && !mobile"
+          class="preview-segmented"
+        >
+          <button
+            type="button"
+            class="preview-seg-btn"
+            :class="{ 'is-active': diffViewStyle === 'unified' }"
+            :title="t('gitChanges.unifiedDiff')"
+            @click="setDiffViewStyle('unified')"
+          >
+            {{ t('gitChanges.unifiedDiffShort') }}
+          </button>
+          <button
+            type="button"
+            class="preview-seg-btn"
+            :class="{ 'is-active': diffViewStyle === 'split' }"
+            :title="t('gitChanges.splitDiff')"
+            @click="setDiffViewStyle('split')"
+          >
+            {{ t('gitChanges.splitDiffShort') }}
+          </button>
+        </div>
+
         <!-- Diff / File mode switch -->
         <div v-if="showDiffToggle" class="preview-segmented" role="tablist">
           <button
@@ -132,31 +157,6 @@
             @click="markdownView = 'source'"
           >
             {{ t('fileManager.markdownSource') }}
-          </button>
-        </div>
-
-        <!-- Unified / Split toggle in Diff mode (desktop only) -->
-        <div
-          v-if="previewMode === 'diff' && canShowStructuredDiff && !mobile"
-          class="preview-segmented"
-        >
-          <button
-            type="button"
-            class="preview-seg-btn"
-            :class="{ 'is-active': diffViewStyle === 'unified' }"
-            :title="t('gitChanges.unifiedDiff')"
-            @click="setDiffViewStyle('unified')"
-          >
-            {{ t('gitChanges.unifiedDiffShort') }}
-          </button>
-          <button
-            type="button"
-            class="preview-seg-btn"
-            :class="{ 'is-active': diffViewStyle === 'split' }"
-            :title="t('gitChanges.splitDiff')"
-            @click="setDiffViewStyle('split')"
-          >
-            {{ t('gitChanges.splitDiffShort') }}
           </button>
         </div>
 
