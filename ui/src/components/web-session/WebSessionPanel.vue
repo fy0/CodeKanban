@@ -991,8 +991,60 @@
                   ]"
                   :data-timeline-key="item.key"
                   :data-timeline-order-index="item.orderIndex"
+                  :data-raw-toggle-card="
+                    shouldShowMessageRawToggle(item)
+                      ? getTimelineRawModeKey(item, 'message')
+                      : undefined
+                  "
+                  @mouseenter="handleMessageBubbleMouseEnter(item)"
+                  @mouseleave="handleMessageBubbleMouseLeave(item)"
+                  @focusout="handleMessageBubbleFocusOut(item, $event)"
                 >
                   <div v-if="!shouldHideTimelineMeta(item)" class="item-meta">
+                    <span
+                      v-if="item.kind === 'user' && shouldShowMessageRawToggle(item)"
+                      class="item-meta-actions item-meta-actions--user"
+                      :class="{ 'is-visible': shouldShowTimelineRawToggle(item, 'message') }"
+                      :aria-hidden="!shouldShowTimelineRawToggle(item, 'message') || undefined"
+                    >
+                      <n-tooltip trigger="hover" placement="top" :delay="100">
+                        <template #trigger>
+                          <n-button
+                            quaternary
+                            circle
+                            size="small"
+                            class="user-message-navigation-button user-message-action-icon-button"
+                            :title="t('fileManager.copyContent')"
+                            :aria-label="t('fileManager.copyContent')"
+                            @click.stop="copyTimelineBlock(item, 'message')"
+                          >
+                            <template #icon>
+                              <n-icon><CopyOutline /></n-icon>
+                            </template>
+                          </n-button>
+                        </template>
+                        {{ t('fileManager.copyContent') }}
+                      </n-tooltip>
+                      <n-tooltip trigger="hover" placement="top" :delay="100">
+                        <template #trigger>
+                          <n-button
+                            quaternary
+                            circle
+                            size="small"
+                            class="user-message-navigation-button user-message-action-icon-button"
+                            :class="{ 'is-active': isBlockRawMode(item, 'message') }"
+                            :title="t('terminal.rawMode')"
+                            :aria-label="t('terminal.rawMode')"
+                            @click.stop="toggleBlockRawMode(item, 'message')"
+                          >
+                            <template #icon>
+                              <n-icon><CodeSlashOutline /></n-icon>
+                            </template>
+                          </n-button>
+                        </template>
+                        {{ t('terminal.rawMode') }}
+                      </n-tooltip>
+                    </span>
                     <span v-if="item.kind === 'user'" class="user-message-navigation">
                       <n-tooltip
                         v-if="canEditTimelineUserMessage(item)"
@@ -1114,6 +1166,30 @@
                           duration: formatWorkDuration(item.runDurationMs),
                         })
                       }}
+                    </span>
+                    <span
+                      v-if="item.kind !== 'user' && shouldShowMessageRawToggle(item)"
+                      class="item-meta-actions"
+                      :class="{ 'is-visible': shouldShowTimelineRawToggle(item, 'message') }"
+                      :aria-hidden="!shouldShowTimelineRawToggle(item, 'message') || undefined"
+                    >
+                      <button
+                        type="button"
+                        class="timeline-display-toggle timeline-display-toggle--inline"
+                        :title="t('fileManager.copyContent')"
+                        @click.stop="copyTimelineBlock(item, 'message')"
+                      >
+                        copy
+                      </button>
+                      <button
+                        type="button"
+                        class="timeline-display-toggle timeline-display-toggle--inline"
+                        :class="{ 'is-active': isBlockRawMode(item, 'message') }"
+                        :title="t('terminal.rawMode')"
+                        @click.stop="toggleBlockRawMode(item, 'message')"
+                      >
+                        raw
+                      </button>
                     </span>
                   </div>
 
@@ -1640,11 +1716,6 @@
                           'is-continuing-recovery': isContinuingRecoveryBlock(item),
                         },
                       ]"
-                      :data-raw-toggle-card="
-                        shouldShowMessageRawToggle(item)
-                          ? getTimelineRawModeKey(item, 'message')
-                          : undefined
-                      "
                       :tabindex="
                         isContinuableRecoveryBlock(item) || shouldShowMessageRawToggle(item)
                           ? 0
@@ -1657,32 +1728,45 @@
                           : undefined
                       "
                       :aria-busy="isContinuingRecoveryBlock(item) || undefined"
-                      @mouseenter="handleMessageBubbleMouseEnter(item)"
-                      @mouseleave="handleMessageBubbleMouseLeave(item)"
                       @click="handleMessageBubbleClick(item)"
                       @focusin="activateTimelineRawBlock(item, 'message')"
-                      @focusout="handleMessageBubbleFocusOut(item, $event)"
                       @keydown.enter.self.prevent="handleMessageBubbleKeyboardActivate(item)"
                       @keydown.space.self.prevent="handleMessageBubbleKeyboardActivate(item)"
                     >
                       <button
-                        v-if="shouldShowTimelineRawToggle(item, 'message')"
+                        v-if="shouldHideTimelineMeta(item) && shouldShowMessageRawToggle(item)"
                         type="button"
-                        class="timeline-display-toggle timeline-display-toggle--copy"
-                        title="copy"
+                        class="timeline-display-toggle timeline-display-toggle--floating"
+                        :class="[
+                          item.kind === 'user'
+                            ? 'timeline-display-toggle--icon timeline-display-toggle--copy-icon'
+                            : 'timeline-display-toggle--copy',
+                          { 'is-visible': shouldShowTimelineRawToggle(item, 'message') },
+                        ]"
+                        :title="t('fileManager.copyContent')"
+                        :aria-label="t('fileManager.copyContent')"
+                        :aria-hidden="!shouldShowTimelineRawToggle(item, 'message') || undefined"
                         @click.stop="copyTimelineBlock(item, 'message')"
                       >
-                        copy
+                        <n-icon v-if="item.kind === 'user'" :size="12"><CopyOutline /></n-icon>
+                        <template v-else>copy</template>
                       </button>
                       <button
-                        v-if="shouldShowTimelineRawToggle(item, 'message')"
+                        v-if="shouldHideTimelineMeta(item) && shouldShowMessageRawToggle(item)"
                         type="button"
-                        class="timeline-display-toggle"
-                        :class="{ 'is-active': isBlockRawMode(item, 'message') }"
+                        class="timeline-display-toggle timeline-display-toggle--floating"
+                        :class="{
+                          'timeline-display-toggle--icon': item.kind === 'user',
+                          'is-active': isBlockRawMode(item, 'message'),
+                          'is-visible': shouldShowTimelineRawToggle(item, 'message'),
+                        }"
                         :title="t('terminal.rawMode')"
+                        :aria-label="t('terminal.rawMode')"
+                        :aria-hidden="!shouldShowTimelineRawToggle(item, 'message') || undefined"
                         @click.stop="toggleBlockRawMode(item, 'message')"
                       >
-                        raw
+                        <n-icon v-if="item.kind === 'user'" :size="12"><CodeSlashOutline /></n-icon>
+                        <template v-else>raw</template>
                       </button>
                       <pre
                         v-if="shouldShowMessageRawToggle(item) && isBlockRawMode(item, 'message')"
@@ -3562,6 +3646,7 @@ import {
   ChevronDownOutline,
   ChevronUpOutline,
   CloseOutline,
+  CodeSlashOutline,
   CopyOutline,
   CreateOutline,
   FlashOutline,
@@ -3761,6 +3846,7 @@ import {
   resolveActivatedTimelineRawBlockKey,
   shouldClearActiveTimelineRawBlockKey,
   shouldShowTimelineRawToggle as shouldShowTimelineRawToggleForBlock,
+  TIMELINE_RAW_TOGGLE_HIDE_DELAY_MS,
   toggleExclusiveTimelineRawBlock,
   type TimelineRawSurface,
 } from '@/components/web-session/webSessionRawToggle';
@@ -4333,6 +4419,7 @@ const activeCommandExecutionGroupId = ref('');
 const dismissedPlanActions = ref<Record<string, boolean>>({});
 const rawTimelineBlocks = ref<Record<string, boolean>>({});
 const activeRawTimelineBlockKey = ref('');
+let timelineRawDeactivateTimer: ReturnType<typeof setTimeout> | null = null;
 const streamingMarkdownTextByKey = ref<Record<string, string>>({});
 const userInputSelections = ref<Record<string, string[]>>({});
 const userInputDrafts = ref<Record<string, string>>({});
@@ -5769,7 +5856,14 @@ function getTimelineRawModeKey(block: WebSessionBlock, surface: TimelineRawSurfa
 function isTimelineRawBlockActive(block: WebSessionBlock, surface: TimelineRawSurface) {
   return activeRawTimelineBlockKey.value === getTimelineRawModeKey(block, surface);
 }
+function clearTimelineRawDeactivateTimer() {
+  if (timelineRawDeactivateTimer != null) {
+    clearTimeout(timelineRawDeactivateTimer);
+    timelineRawDeactivateTimer = null;
+  }
+}
 function activateTimelineRawBlock(block: WebSessionBlock, surface: TimelineRawSurface) {
+  clearTimelineRawDeactivateTimer();
   const rawCapable =
     surface === 'message' ? shouldShowMessageRawToggle(block) : shouldShowPlanRawToggle(block);
   activeRawTimelineBlockKey.value = resolveActivatedTimelineRawBlockKey(
@@ -5778,10 +5872,24 @@ function activateTimelineRawBlock(block: WebSessionBlock, surface: TimelineRawSu
   );
 }
 function deactivateTimelineRawBlock(block: WebSessionBlock, surface: TimelineRawSurface) {
+  clearTimelineRawDeactivateTimer();
   const key = getTimelineRawModeKey(block, surface);
   if (activeRawTimelineBlockKey.value === key) {
     activeRawTimelineBlockKey.value = '';
   }
+}
+function scheduleDeactivateTimelineRawBlock(block: WebSessionBlock, surface: TimelineRawSurface) {
+  clearTimelineRawDeactivateTimer();
+  const key = getTimelineRawModeKey(block, surface);
+  if (activeRawTimelineBlockKey.value !== key) {
+    return;
+  }
+  timelineRawDeactivateTimer = setTimeout(() => {
+    timelineRawDeactivateTimer = null;
+    if (activeRawTimelineBlockKey.value === key) {
+      activeRawTimelineBlockKey.value = '';
+    }
+  }, TIMELINE_RAW_TOGGLE_HIDE_DELAY_MS);
 }
 function handleMessageBubbleMouseEnter(block: WebSessionBlock) {
   if (isMobile.value || !shouldShowMessageRawToggle(block)) {
@@ -5793,7 +5901,7 @@ function handleMessageBubbleMouseLeave(block: WebSessionBlock) {
   if (isMobile.value || !shouldShowMessageRawToggle(block)) {
     return;
   }
-  deactivateTimelineRawBlock(block, 'message');
+  scheduleDeactivateTimelineRawBlock(block, 'message');
 }
 function handleMessageBubbleClick(block: WebSessionBlock) {
   if (isContinuableRecoveryBlock(block)) {
@@ -17336,6 +17444,7 @@ watch(
     timelineBlockElements.clear();
     resetTimelineSearchForSessionChange();
     handleCommandExecutionDetailVisibilityChange(false);
+    clearTimelineRawDeactivateTimer();
     rawTimelineBlocks.value = {};
     activeRawTimelineBlockKey.value = '';
     syncMobileSessionCategoryToCurrentSession();
@@ -17422,6 +17531,7 @@ useEventListener(typeof document !== 'undefined' ? document : undefined, 'pointe
   const clickedInsideRawCard =
     target instanceof Element && Boolean(target.closest('[data-raw-toggle-card]'));
   if (shouldClearActiveTimelineRawBlockKey(activeRawTimelineBlockKey.value, clickedInsideRawCard)) {
+    clearTimelineRawDeactivateTimer();
     activeRawTimelineBlockKey.value = '';
   }
 });
@@ -17778,6 +17888,7 @@ onBeforeUnmount(() => {
   lastEventFocusSessionId = '';
   panelOwnsEventFocus = false;
   clearRuntimeConfigRetry();
+  clearTimelineRawDeactivateTimer();
   dismissAgyAuthConflictNotification();
   if (!pendingTimelinePositionRestore.value) {
     captureTimelinePosition(props.projectId, currentSession.value?.id ?? '', true);

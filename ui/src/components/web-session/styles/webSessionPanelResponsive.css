@@ -90,8 +90,18 @@
     font-size: 9px;
   }
 
+  .timeline-display-toggle--inline {
+    top: auto;
+    right: auto;
+    font-size: 10px;
+  }
+
   .timeline-display-toggle--copy {
     right: 36px;
+  }
+
+  .timeline-display-toggle--copy-icon {
+    right: 34px;
   }
 
   .composer-config.is-mobile {

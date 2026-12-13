@@ -1,5 +1,7 @@
 export type TimelineRawSurface = 'message' | 'plan';
 
+export const TIMELINE_RAW_TOGGLE_HIDE_DELAY_MS = 450;
+
 export interface TimelineRawKeyInput {
   sessionId?: string | null;
   surface: TimelineRawSurface;
