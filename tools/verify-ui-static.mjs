@@ -1,14 +1,13 @@
 /** Real Chromium file:// checks for the offline collection. No dependencies or backend. */
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { launchBrowser, delay } from './ui-browser.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const out=path.join(root,'docs/ui/validation-v3');mkdirSync(out,{recursive:true});
 const report={scope:'Offline static UI in Chromium, not backend E2E',renders:0,dialogs:0,compactChecks:0,errors:[],startedAt:new Date().toISOString()};
-const themes=['classic','studio','forge','tide'];
-const views=['projects','workspace','terminal','files','changes','branches','settings','guide','components','login'];
+const {themes, pages: views} = JSON.parse(readFileSync(path.join(root, 'ui-prototypes/coverage.json'), 'utf8'));
 const browser=await launchBrowser();
 try {
   const p=await browser.cdp.page();browser.cdp.on('Runtime.exceptionThrown',(e,s)=>{if(s===p.sessionId)report.errors.push({type:'exception',message:e.exceptionDetails.exception?.description||e.exceptionDetails.text});});

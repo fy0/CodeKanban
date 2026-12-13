@@ -2,11 +2,13 @@
  * No LLM messages are submitted. Run after building the UI and disposable backend binary.
  */
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createTestEnvironment } from './ui-test-environment.mjs';
 import { launchBrowser, delay } from './ui-browser.mjs';
 const count = Number(process.env.CK_TEST_SESSIONS || 1000);
+const themeIds = JSON.parse(readFileSync(new URL('../ui/src/themes/builtin.json', import.meta.url), 'utf8')).map(theme => theme.id);
+const themeVariants = themeIds.flatMap(id => ['light', 'dark'].map(mode => ({ id, mode })));
 const report = { scope:'Production Vue UI + real disposable Go backend/SQLite/Git; no model execution', sessionCount:count, checks:[], exceptions:[], startedAt:new Date().toISOString() };
 let env, browser, page;
 const $store = name => `document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get(${JSON.stringify(name)})`;
@@ -19,6 +21,14 @@ async function check(name, action) {
 async function appearance(id, mode='light') {
   await page.evaluate(`(() => {const a=${$store('appearance')};a.selectTheme(${JSON.stringify(id)});a.setMode(${JSON.stringify(mode)});if(${JSON.stringify(id)}==='classic')${$store('settings')}.selectPreset(${JSON.stringify(mode)});})()`);
   await delay(120);
+}
+async function previewThemeImport(manifest) {
+  await page.evaluate("[...document.querySelectorAll('.ck-studio-toolbar button')].find(e=>e.innerText.includes('JSON')).click()");
+  await page.wait("document.querySelector('.ck-json-label textarea')");
+  await page.evaluate("document.querySelector('.ck-json-label textarea').select()");
+  await page.command('Input.insertText', { text: JSON.stringify(manifest) });
+  assert.equal(await page.evaluate("document.querySelector('.ck-json-label textarea').value"), JSON.stringify(manifest));
+  await page.evaluate("[...document.querySelectorAll('.ck-import-modal button')].find(e=>/校验|Validate/.test(e.innerText)).click()");
 }
 const geometry = `(() => {
  const rect=s=>{const e=document.querySelector(s);if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right};};
@@ -40,7 +50,7 @@ try {
   await page.command('Input.insertText',{text:'主题切换保留的测试草稿 / Draft stays here.'});
   await page.evaluate("void (window.__ckCheck={root:document.querySelector('.project-workspace'),panel:document.querySelector('.web-session-panel'),editor:document.querySelector('[contenteditable=true]')})");
   const base=await page.evaluate(geometry);
-  for(const id of ['classic','studio','forge','tide'])for(const mode of ['light','dark']) {
+  for(const {id, mode} of themeVariants) {
     await check(`${id}/${mode}: compact rows, fixed regions and draft continuity`,async()=>{
       await appearance(id,mode);const g=await page.evaluate(geometry);
       assert.equal(g.overflow,false);assert.ok(g.projects.right<=g.main.x+1&&g.main.right<=g.sessions.x+1);assert.ok(g.rowCount<100,'Virtual list must not render all 1000 rows');
@@ -80,37 +90,34 @@ try {
     await page.click('.session-sidebar-search-input input');await page.command('Input.dispatchKeyEvent',{type:'keyDown',key:'a',code:'KeyA',modifiers:2,windowsVirtualKeyCode:65});await page.command('Input.dispatchKeyEvent',{type:'keyUp',key:'a',code:'KeyA',modifiers:2,windowsVirtualKeyCode:65});await page.command('Input.dispatchKeyEvent',{type:'keyDown',key:'Backspace',code:'Backspace',windowsVirtualKeyCode:8});await page.command('Input.dispatchKeyEvent',{type:'keyUp',key:'Backspace',code:'Backspace',windowsVirtualKeyCode:8});return {selected:target};
   });
   await check('Theme Studio renders, switches by card click and rejects malformed imports',async()=>{
-    await page.evaluate(`${$store('appearance')}.studioOpen=true`);await page.wait("document.querySelector('.ck-theme-card')");
-    await page.evaluate("[...document.querySelectorAll('.ck-theme-card')].find(e=>e.innerText.includes('Studio')).click()");
+    await appearance('forge');
+    await page.navigate(env.origin+'/#/settings?section=theme');
+    await page.wait("document.querySelector('.ck-theme-card [data-design=studio]')");
+    await page.click('.ck-theme-card [data-design=studio]');
     await page.wait("document.documentElement.dataset.interface==='studio'");
-    await page.evaluate("[...document.querySelectorAll('.ck-studio button')].find(e=>e.innerText.includes('导入 JSON')).click()");await page.wait("document.querySelector('.ck-json-label textarea')");await delay(400);
-    await page.click('.ck-json-label textarea');await page.command('Input.insertText',{text:'{"schemaVersion":1,"id":"bad-theme","name":"Bad","extends":"missing"}'});
-    assert.ok(await page.evaluate("document.querySelector('.ck-json-label textarea').value.includes('missing')"),'Import textarea did not receive the test input');
-    await page.evaluate("[...document.querySelectorAll('.ck-import-modal button')].find(e=>e.innerText.includes('校验')).click()");
+    await previewThemeImport({schemaVersion:1,id:'bad-theme',name:'Bad',extends:'missing'});
     await page.wait("document.querySelector('.ck-import-modal')?.textContent.includes('Unknown theme: missing')",5000);
     assert.equal(await page.evaluate(`${$store('appearance')}.themeId`),'studio');
     await page.command('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await page.command('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-    await page.evaluate(`${$store('appearance')}.studioOpen=false`);await delay(300);return {invalidImportApplied:false};
+    await page.wait("!document.querySelector('.ck-import-modal')");return {invalidImportApplied:false};
   });
   await check('valid theme import previews both schemes before applying and persists after reload',async()=>{
-    await page.evaluate(`${$store('appearance')}.studioOpen=true`);await page.wait("document.querySelector('.ck-theme-card')");
-    await page.evaluate("[...document.querySelectorAll('.ck-studio button')].find(e=>e.innerText.includes('导入 JSON')).click()");
-    await page.wait("document.querySelector('.ck-json-label textarea')");await delay(350);
-    await page.click('.ck-json-label textarea');
-    await page.command('Input.dispatchKeyEvent',{type:'keyDown',key:'a',code:'KeyA',modifiers:2,windowsVirtualKeyCode:65});await page.command('Input.dispatchKeyEvent',{type:'keyUp',key:'a',code:'KeyA',modifiers:2,windowsVirtualKeyCode:65});
     const imported={schemaVersion:1,id:'test-studio',name:'验证主题',extends:'studio',colors:{light:{accent:'#245B46'}},layout:{radius:9}};
-    await page.command('Input.insertText',{text:JSON.stringify(imported)});
-    await page.evaluate("[...document.querySelectorAll('.ck-import-modal button')].find(e=>e.innerText.includes('校验')).click()");
+    await previewThemeImport(imported);
     await page.wait("document.querySelectorAll('.ck-import-previews>section').length===2");
     assert.equal(await page.evaluate(`${$store('appearance')}.themeId`),'studio','Preview must not apply a theme');
-    await page.evaluate("[...document.querySelectorAll('.ck-import-modal button')].find(e=>e.innerText.includes('确认应用')).click()");
+    await page.evaluate("[...document.querySelectorAll('.ck-import-modal button')].find(e=>/确认应用|Apply explicitly/.test(e.innerText)).click()");
     await page.wait(`${$store('appearance')}.themeId==='test-studio'`);
     assert.equal(await page.evaluate(`${$store('appearance')}.resolved.palette.accent`),'#245B46');
-    await page.command('Page.reload');await page.wait("document.querySelector('.session-sidebar-item')");
+    const previousLoad = await page.evaluate('performance.timeOrigin');
+    await page.command('Page.reload');
+    await page.wait(`performance.timeOrigin !== ${previousLoad} && document.querySelector('.ck-theme-card')`);
     assert.equal(await page.evaluate(`${$store('appearance')}.themeId`),'test-studio');
     assert.equal(await page.evaluate(`${$store('appearance')}.resolved.layout.radius`),9);
     await appearance('studio');return {previewSchemes:2,appliedId:'test-studio',reloadRetained:true};
   });
+  await page.navigate(env.origin+'/#/project/'+env.project.id);
+  await page.wait("document.querySelector('.session-sidebar-item')");
   await check('system mode follows live operating-system appearance changes',async()=>{
     await page.evaluate(`${$store('appearance')}.setMode('system')`);
     for(const mode of ['dark','light']) {await page.command('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:mode}]});await page.wait(`${$store('appearance')}.scheme===${JSON.stringify(mode)}`);}
@@ -140,7 +147,7 @@ try {
       });
       try {
         await page.evaluate("void (window.__ckTerminal=document.querySelector('.xterm'))");
-        for(const id of ['studio','forge','tide','classic']) {await appearance(id);assert.ok(await page.evaluate("window.__ckTerminal===document.querySelector('.xterm')"));assert.equal(await page.evaluate(status),'ready');}
+        for(const id of [...themeIds].reverse()) {await appearance(id);assert.ok(await page.evaluate("window.__ckTerminal===document.querySelector('.xterm')"));assert.equal(await page.evaluate(status),'ready');}
         await page.click('.xterm-screen');
         await page.wait("document.activeElement?.classList.contains('xterm-helper-textarea')");
         await page.command('Input.insertText',{text:process.platform==='win32'?'echo CK_UI_%CD:~-12%':'printf CK_UI_READY'});
@@ -172,9 +179,9 @@ try {
     await page.evaluate(`${$store('auth')}.enablePasswordProtection('UI-fixture-only-842')`);
     await page.evaluate(`${$store('auth')}.logout()`);await page.navigate(env.origin+'/#/project/'+env.project.id);await page.wait("document.querySelector('.login-card')");
     assert.equal(await page.evaluate(`${$store('auth')}.canAccessProtectedContent`),false);
-    for(const id of ['classic','studio','forge','tide'])for(const mode of ['light','dark']) {await appearance(id,mode);assert.equal(await page.evaluate('document.documentElement.scrollWidth>innerWidth+1'),false);if(id==='studio'&&mode==='light')await page.screenshot(path.join(out,'studio-login.png'));}
+    for(const {id, mode} of themeVariants) {await appearance(id,mode);assert.equal(await page.evaluate('document.documentElement.scrollWidth>innerWidth+1'),false);if(id==='studio'&&mode==='light')await page.screenshot(path.join(out,'studio-login.png'));}
     await appearance('studio');await page.click('.login-card input[type=password]');await page.command('Input.insertText',{text:'UI-fixture-only-842'});await page.click('.login-card .n-button');
-    await page.wait("document.querySelector('.project-workspace')",40000);assert.equal(await page.evaluate(`${$store('auth')}.authenticated`),true);return {loginVariants:8,realCookieAuthentication:true,protectedRedirect:true};
+    await page.wait("document.querySelector('.project-workspace')",40000);assert.equal(await page.evaluate(`${$store('auth')}.authenticated`),true);return {loginVariants:themeVariants.length,realCookieAuthentication:true,protectedRedirect:true};
   });
   await check('no uncaught page exceptions',async()=>{assert.deepEqual(report.exceptions,[]);return {count:0};});
 } catch(error) {report.checks.push({name:'fixture/browser setup',passed:false,error:error.message});}
