@@ -55,7 +55,7 @@ window.CK_THEMES = [
     },
     "layout": {
       "navigation": "original",
-      "radius": 6,
+      "radius": 4,
       "spacing": 16,
       "font": "system",
       "fontSize": 14,
@@ -64,7 +64,12 @@ window.CK_THEMES = [
       "contentWidth": 1200,
       "density": "comfortable",
       "panelStyle": "flat",
-      "motion": "full"
+      "motion": "full",
+      "composerStyle": "docked",
+      "chatWidth": "full",
+      "chatTextSize": "large",
+      "messageStyle": "card",
+      "tabStyle": "classic"
     }
   },
   {
@@ -135,7 +140,12 @@ window.CK_THEMES = [
       "material": "solid",
       "texture": "none",
       "headingFont": "sans",
-      "borderWidth": 1
+      "borderWidth": 1,
+      "composerStyle": "floating",
+      "chatWidth": "constrained",
+      "chatTextSize": "small",
+      "messageStyle": "editorial",
+      "tabStyle": "modern"
     }
   },
   {
@@ -206,7 +216,12 @@ window.CK_THEMES = [
       "material": "solid",
       "texture": "grid",
       "headingFont": "mono",
-      "borderWidth": 1
+      "borderWidth": 1,
+      "composerStyle": "docked",
+      "chatWidth": "full",
+      "chatTextSize": "small",
+      "messageStyle": "card",
+      "tabStyle": "classic"
     }
   },
   {
@@ -277,7 +292,88 @@ window.CK_THEMES = [
       "material": "solid",
       "texture": "none",
       "headingFont": "sans",
-      "borderWidth": 1
+      "borderWidth": 1,
+      "composerStyle": "floating",
+      "chatWidth": "constrained",
+      "chatTextSize": "small",
+      "messageStyle": "editorial",
+      "tabStyle": "modern"
+    }
+  },
+  {
+    "schemaVersion": 1,
+    "id": "aether",
+    "name": "Aether · 澄境",
+    "nameEn": "Aether",
+    "description": "曜石深空与暖瓷白昼、靛蓝微光、无界桌面三栏与现代编排对话体验。",
+    "descriptionEn": "Obsidian dark and editorial porcelain light with luminous indigo accents, edge-to-edge desktop panes and modern editorial conversations.",
+    "design": "aether",
+    "defaultMode": "system",
+    "colors": {
+      "light": {
+        "canvas": "#F4F5F7",
+        "surface": "#FFFFFF",
+        "raised": "#FFFFFF",
+        "sunken": "#F7F8FA",
+        "text": "#14171F",
+        "muted": "#525B6B",
+        "subtle": "#7B8496",
+        "border": "#E5E7EC",
+        "accent": "#3559C7",
+        "success": "#1D7A52",
+        "warning": "#9E5C16",
+        "error": "#C93B4B",
+        "info": "#2B62C6",
+        "plan": "#6D54B5",
+        "working": "#177382",
+        "addition": "#1D7A52",
+        "deletion": "#C93B4B",
+        "terminalBg": "#111319",
+        "terminalFg": "#E6EAF2"
+      },
+      "dark": {
+        "canvas": "#0D0F14",
+        "surface": "#13161E",
+        "raised": "#1A1E29",
+        "sunken": "#10131A",
+        "text": "#ECEFF6",
+        "muted": "#9AA3B5",
+        "subtle": "#6F788C",
+        "border": "#232836",
+        "accent": "#6D93F8",
+        "success": "#5ED498",
+        "warning": "#F2BE63",
+        "error": "#F47B86",
+        "info": "#68B5FF",
+        "plan": "#B299FA",
+        "working": "#5DD4DF",
+        "addition": "#5ED498",
+        "deletion": "#F47B86",
+        "terminalBg": "#090B10",
+        "terminalFg": "#E6EBF5"
+      }
+    },
+    "layout": {
+      "navigation": "original",
+      "radius": 10,
+      "spacing": 16,
+      "font": "system",
+      "fontSize": 14,
+      "lineHeight": 1.68,
+      "sidebarWidth": 208,
+      "contentWidth": 1360,
+      "density": "comfortable",
+      "panelStyle": "elevated",
+      "motion": "full",
+      "material": "solid",
+      "texture": "none",
+      "headingFont": "sans",
+      "borderWidth": 1,
+      "composerStyle": "floating",
+      "chatWidth": "constrained",
+      "chatTextSize": "small",
+      "messageStyle": "editorial",
+      "tabStyle": "modern"
     }
   }
 ];

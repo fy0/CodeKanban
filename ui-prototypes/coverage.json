@@ -4,7 +4,8 @@
     "classic",
     "studio",
     "forge",
-    "tide"
+    "tide",
+    "aether"
   ],
   "routes": [
     {
@@ -13,7 +14,7 @@
       "page": "login.html"
     },
     {
-      "route": "/",
+      "route": "/projects",
       "view": "ProjectList.vue / ProjectBrowser.vue",
       "page": "projects.html"
     },
@@ -33,11 +34,6 @@
       "page": "branches.html"
     },
     {
-      "route": "/guide",
-      "view": "UserGuide.vue",
-      "page": "guide.html"
-    },
-    {
       "route": "/settings",
       "view": "GeneralSettings.vue",
       "page": "settings.html"
@@ -52,7 +48,6 @@
     "changes",
     "branches",
     "settings",
-    "guide",
     "components",
     "login"
   ]

@@ -13,11 +13,10 @@ Studio 当前为中性实色的 **精工 / Precision**。会话示例增加到 3
 | `changes.html` | 变更列表、差异和演示暂存 |
 | `branches.html` | 分支、工作树与操作入口 |
 | `settings.html` | 外观及其余九个设置分区 |
-| `guide.html` | 使用指南与快捷操作 |
 | `components.html` | 28 种弹窗、抽屉和状态入口 |
 | `login.html` | 登录表单样式；不提交凭据 |
 
-主题目录分别为 `classic/`、`studio/`、`forge/`、`tide/`。`shared/app.js` 是共用的演示组件和交互；`shared/app.css` 是基础组件；`shared/workspace.css` 固定左项目／中工作区／右会话；`shared/designs.css` 与真实应用共享材质和品牌样式。`shared/tokens.js` 从真实应用的 `ui/src/themes/builtin.json` 生成。
+主题目录分别为 `classic/`、`studio/`、`forge/`、`tide/`、`aether/`。`shared/app.js` 是共用的演示组件和交互；`shared/app.css` 是基础组件；`shared/workspace.css` 固定左项目／中工作区／右会话；`shared/designs.css` 与真实应用共享材质和品牌样式。`shared/tokens.js` 从真实应用的 `ui/src/themes/builtin.json` 生成。
 
 在完整源码目录重新生成入口：
 
@@ -32,4 +31,4 @@ node tools/build-ui-prototypes.mjs
 静态覆盖代表当前全部路由及主要业务表面，不是把所有后端数据和每一项高级配置复制进假服务器。真实应用继续使用原有完整业务组件。
 
 
-总览页 `index.html` 与 `shared/gallery.js` 独立维护；生成脚本更新 40 个视图、4 个别名、tokens 和共用 designs.css。Studio · 精工、Forge · 铸造、Tide · 潮汐的工作区分区相同，不同的是材质与排版。
+总览页 `index.html` 与 `shared/gallery.js` 独立维护；生成脚本更新 45 个视图、5 个别名、tokens 和共用 designs.css。Studio · 精工、Forge · 铸造、Tide · 潮汐、Aether · 澄境的工作区分区相同，不同的是材质与排版。
