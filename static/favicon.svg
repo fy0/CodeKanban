@@ -1,26 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img">
+  <title>CodeKanban · 展开 · 光标</title>
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#4F46E5;stop-opacity:1" />
-      <stop offset="100%" style="stop-color:#7C3AED;stop-opacity:1" />
+    <linearGradient id="violet" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#4F46E5"/>
+      <stop offset="1" stop-color="#7C3AED"/>
     </linearGradient>
   </defs>
-
-  <!-- 背景 -->
-  <rect width="32" height="32" rx="6" fill="url(#bg)"/>
-
-  <!-- 看板列（三列卡片设计） -->
-  <g fill="white" opacity="0.9">
-    <!-- 第一列 -->
-    <rect x="4" y="8" width="6" height="8" rx="1"/>
-    <rect x="4" y="17" width="6" height="5" rx="1"/>
-
-    <!-- 第二列 -->
-    <rect x="13" y="8" width="6" height="5" rx="1"/>
-    <rect x="13" y="14" width="6" height="8" rx="1"/>
-
-    <!-- 第三列 -->
-    <rect x="22" y="8" width="6" height="6" rx="1"/>
-    <rect x="22" y="15" width="6" height="7" rx="1"/>
-  </g>
+  <rect width="64" height="64" rx="12" fill="url(#violet)"/>
+  <path fill="#FFF" fill-rule="evenodd" d="M11 22L18 17.5L26 22.5L47 17.25L53 21.75V41.5L26 48.25L18 43.25L11 47.75Z
+        M31.5 26L41.5 32V34L31.5 40.5V36L36.5 33L31.5 30.5ZM41.5 35.5L49 33.625V37.625L41.5 39.5Z"/>
+  <path fill="#CDC2FF" d="M18 17.5L26 22.5V48.25L18 43.25Z"/>
+  <path fill="#B5A8FE" d="M47 17.25L53 21.75L47 23.25Z"/>
 </svg>
